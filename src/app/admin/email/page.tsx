@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { Loader2, Mail, Send, FileText, BarChart3, RefreshCw, AlertTriangle, History, CalendarClock } from "lucide-react";
+import { Loader2, Mail, Send, FileText, BarChart3, RefreshCw, AlertTriangle, History, CalendarClock, Inbox } from "lucide-react";
 import { toast } from "sonner";
 import { getEmailOverview } from "@/actions/email";
 import { cn } from "@/lib/utils";
@@ -10,6 +10,7 @@ import EmailComposer from "@/components/admin/email/EmailComposer";
 import EmailTemplateManager from "@/components/admin/email/EmailTemplateManager";
 import EmailHistory from "@/components/admin/email/EmailHistory";
 import EmailScheduled from "@/components/admin/email/EmailScheduled";
+import EmailReplies from "@/components/admin/email/EmailReplies";
 
 /**
  * Modulo de correo masivo. Postventa escribe asunto + cuerpo, elige a quien,
@@ -17,15 +18,16 @@ import EmailScheduled from "@/components/admin/email/EmailScheduled";
  * portal solo arma el correo y lleva el registro.
  *
  * Mismo patron de pestañas que /admin/whatsapp: Panel / Redactar y enviar /
- * Plantillas / Historial.
+ * Programados / Respuestas / Plantillas / Historial.
  */
 
-type Tab = "panel" | "redactar" | "programados" | "plantillas" | "historial";
+type Tab = "panel" | "redactar" | "programados" | "respuestas" | "plantillas" | "historial";
 
 const TABS: { id: Tab; label: string; icon: any }[] = [
   { id: "panel", label: "Panel", icon: BarChart3 },
   { id: "redactar", label: "Redactar y enviar", icon: Send },
   { id: "programados", label: "Programados", icon: CalendarClock },
+  { id: "respuestas", label: "Respuestas", icon: Inbox },
   { id: "plantillas", label: "Plantillas", icon: FileText },
   { id: "historial", label: "Historial", icon: History },
 ];
@@ -59,6 +61,14 @@ export default function EmailPage() {
   useEffect(() => {
     loadOverview();
   }, [loadOverview]);
+
+  // Solo el contador de respuestas sin leer, sin poner la pantalla en "cargando".
+  const refreshUnread = useCallback(async () => {
+    try {
+      const res: any = await getEmailOverview({ projectSlug: selectedProject });
+      if (!res.error) setOverview((prev: any) => (prev ? { ...prev, unreadReplies: res.unreadReplies } : prev));
+    } catch {}
+  }, [selectedProject]);
 
   return (
     <div className="space-y-8 animate-fade-in text-slate-800 font-sans">
@@ -116,6 +126,16 @@ export default function EmailPage() {
             >
               <t.icon className="w-3.5 h-3.5" />
               {t.label}
+              {t.id === "respuestas" && (overview?.unreadReplies ?? 0) > 0 && (
+                <span
+                  className={cn(
+                    "text-[9px] font-extrabold rounded-full px-1.5 py-0.5",
+                    isActive ? "bg-white text-brand-700" : "bg-brand-600 text-white"
+                  )}
+                >
+                  {overview.unreadReplies}
+                </span>
+              )}
             </button>
           );
         })}
@@ -157,6 +177,10 @@ export default function EmailPage() {
           )}
 
           {tab === "programados" && <EmailScheduled projectSlug={selectedProject} />}
+
+          {tab === "respuestas" && (
+            <EmailReplies projectSlug={selectedProject} onUnreadChange={refreshUnread} />
+          )}
 
           {tab === "plantillas" && <EmailTemplateManager />}
 

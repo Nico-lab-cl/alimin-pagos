@@ -440,6 +440,54 @@ model EmailMessage {
   @@schema("pagos")
 }
 
+/// Referencia de Gmail (mensaje e hilo) de un correo que salio del portal.
+/// La devuelve n8n al enviar. Ver migracion 15.
+model EmailGmailRef {
+  email_message_id String    @id @db.Uuid
+  gmail_message_id String    @db.VarChar(100)
+  gmail_thread_id  String    @db.VarChar(100)
+  created_at       DateTime? @default(now()) @db.Timestamptz(6)
+
+  @@index([gmail_thread_id], map: "idx_email_gmail_refs_thread")
+  @@map("email_gmail_refs")
+  @@schema("pagos")
+}
+
+/// Mensaje de un hilo de respuesta: IN = lo escribio el cliente, OUT = postventa
+/// le contesto desde el portal. Ver migracion 15.
+model EmailReply {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  direction        String    @db.VarChar(3)
+  project_slug     String    @db.VarChar(100)
+  buzon            String    @db.VarChar(20)
+  reservation_id   String?   @db.Uuid
+  email_message_id String?   @db.Uuid
+  match_method     String?   @db.VarChar(10)
+  gmail_message_id String?   @unique(map: "uq_email_replies_gmail_message") @db.VarChar(100)
+  gmail_thread_id  String?   @db.VarChar(100)
+  client_name      String?   @db.VarChar(255)
+  from_email       String    @db.VarChar(255)
+  to_email         String?   @db.VarChar(500)
+  subject          String?   @db.VarChar(500)
+  body_text        String?
+  body_html        String?
+  has_attachments  Boolean   @default(false)
+  status           String    @db.VarChar(20)
+  error            String?
+  sent_by          String?   @db.VarChar(255)
+  read_at          DateTime? @db.Timestamptz(6)
+  read_by          String?   @db.VarChar(255)
+  message_at       DateTime  @default(now()) @db.Timestamptz(6)
+  created_at       DateTime? @default(now()) @db.Timestamptz(6)
+
+  @@index([gmail_thread_id], map: "idx_email_replies_thread")
+  @@index([project_slug, message_at(sort: Desc)], map: "idx_email_replies_project_at")
+  @@index([direction, read_at], map: "idx_email_replies_unread")
+  @@index([reservation_id], map: "idx_email_replies_reservation")
+  @@map("email_replies")
+  @@schema("pagos")
+}
+
 /// Archivo adjunto del correo masivo. Se sube una vez al prepararlo y cada
 /// tramo (o el programador) lo lee por id. Ver migracion 12.
 model EmailAttachment {

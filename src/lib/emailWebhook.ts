@@ -83,14 +83,27 @@ export type EmailPayload = {
 
 export type EmailAttachmentPayload = { nombre: string; mimetype: string; base64: string };
 
-export type SendResult = { ok: true } | { ok: false; error: string };
-
 /**
- * Llama al webhook de n8n para un solo correo. El nodo Webhook de n8n esta
- * configurado en "When Last Node Finishes", asi que la respuesta HTTP refleja
- * si Gmail realmente acepto el envio, no solo si n8n recibio la llamada.
+ * Referencia de Gmail del correo que salio. n8n la devuelve porque el Webhook
+ * responde "When Last Node Finishes" con la salida del nodo Gmail ({id,
+ * threadId}). Puede venir vacia si n8n todavia responde al recibir: el envio
+ * igual cuenta como hecho, solo que esa respuesta no queda amarrada al hilo.
  */
-export async function sendEmail(payload: EmailPayload): Promise<SendResult> {
+export type GmailRef = { messageId: string; threadId: string };
+
+export type SendResult = { ok: true; gmail: GmailRef | null } | { ok: false; error: string };
+
+/** Saca {id, threadId} de lo que respondio n8n, venga como objeto o como lista. */
+function readGmailRef(data: any): GmailRef | null {
+  const item = Array.isArray(data) ? data[0] : data;
+  const src = item?.json ?? item;
+  const messageId = typeof src?.id === "string" ? src.id : null;
+  const threadId = typeof src?.threadId === "string" ? src.threadId : null;
+  if (!messageId || !threadId) return null;
+  return { messageId: messageId.slice(0, 100), threadId: threadId.slice(0, 100) };
+}
+
+async function postToWebhook(body: Record<string, unknown>, timeoutMs: number): Promise<SendResult> {
   const url = webhookUrl();
   const authHeader = process.env.N8N_EMAIL_WEBHOOK_AUTH_HEADER;
   const authValue = process.env.N8N_EMAIL_WEBHOOK_AUTH_VALUE;
@@ -99,6 +112,52 @@ export async function sendEmail(payload: EmailPayload): Promise<SendResult> {
     return { ok: false, error: "Falta configurar el webhook de correo (N8N_EMAIL_WEBHOOK_*)" };
   }
 
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        [authHeader]: authValue,
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
+      cache: "no-store",
+    });
+
+    const text = await res.text().catch(() => "");
+
+    if (!res.ok) {
+      if (res.status === 401 || res.status === 403) {
+        return { ok: false, error: "El webhook rechazó la autorización (revisa el secreto)" };
+      }
+      return {
+        ok: false,
+        error: text ? `n8n respondió ${res.status}: ${text.slice(0, 300)}` : `n8n respondió ${res.status}`,
+      };
+    }
+
+    let data: any = null;
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch {
+      data = null;
+    }
+    return { ok: true, gmail: readGmailRef(data) };
+  } catch (error: any) {
+    const reason =
+      error?.name === "TimeoutError" || error?.name === "AbortError"
+        ? `El webhook no respondió en ${timeoutMs / 1000}s`
+        : error?.message || "No se pudo contactar el webhook de correo";
+    return { ok: false, error: reason };
+  }
+}
+
+/**
+ * Llama al webhook de n8n para un solo correo. El nodo Webhook de n8n esta
+ * configurado en "When Last Node Finishes", asi que la respuesta HTTP refleja
+ * si Gmail realmente acepto el envio, no solo si n8n recibio la llamada.
+ */
+export async function sendEmail(payload: EmailPayload): Promise<SendResult> {
   const body = {
     buzon: payload.buzon,
     modo: payload.modo,
@@ -122,37 +181,38 @@ export async function sendEmail(payload: EmailPayload): Promise<SendResult> {
     adjuntos: payload.adjuntos ?? [],
     cantidad_adjuntos: payload.adjuntos?.length ?? 0,
   };
-  const timeoutMs = payload.adjuntos?.length ? ATTACHMENT_TIMEOUT_MS : DEFAULT_TIMEOUT_MS;
+  return postToWebhook(body, payload.adjuntos?.length ? ATTACHMENT_TIMEOUT_MS : DEFAULT_TIMEOUT_MS);
+}
 
-  try {
-    const res = await fetch(url, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        [authHeader]: authValue,
-      },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(timeoutMs),
-      cache: "no-store",
-    });
-
-    if (!res.ok) {
-      const text = await res.text().catch(() => "");
-      if (res.status === 401 || res.status === 403) {
-        return { ok: false, error: "El webhook rechazó la autorización (revisa el secreto)" };
-      }
-      return {
-        ok: false,
-        error: text ? `n8n respondió ${res.status}: ${text.slice(0, 300)}` : `n8n respondió ${res.status}`,
-      };
-    }
-
-    return { ok: true };
-  } catch (error: any) {
-    const reason =
-      error?.name === "TimeoutError" || error?.name === "AbortError"
-        ? `El webhook no respondió en ${timeoutMs / 1000}s`
-        : error?.message || "No se pudo contactar el webhook de correo";
-    return { ok: false, error: reason };
-  }
+/**
+ * Contesta un correo del cliente dentro del mismo hilo de Gmail. En n8n la
+ * rama "RESPUESTA" usa la operacion Reply del nodo Gmail sobre el mensaje del
+ * cliente (gmail_message_id), asi que Gmail le pone "Re:" y los encabezados
+ * de hilo, y al cliente le aparece dentro de la misma conversacion.
+ */
+export async function sendEmailReply(payload: {
+  buzon: Buzon;
+  /** Id de Gmail del mensaje del cliente al que se responde. */
+  gmailMessageId: string;
+  html: string;
+  texto: string;
+  proyectoSlug: string;
+  mensajeId: string;
+  enviadoPor: string;
+}): Promise<SendResult> {
+  return postToWebhook(
+    {
+      buzon: payload.buzon,
+      modo: "RESPUESTA",
+      responder_a: payload.gmailMessageId,
+      html: payload.html,
+      texto: payload.texto,
+      proyecto_slug: payload.proyectoSlug,
+      mensaje_id: payload.mensajeId,
+      enviado_por: payload.enviadoPor,
+      adjuntos: [],
+      cantidad_adjuntos: 0,
+    },
+    DEFAULT_TIMEOUT_MS
+  );
 }

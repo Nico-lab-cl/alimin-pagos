@@ -17,7 +17,7 @@
 import { prisma } from "@/lib/prisma";
 import crypto from "crypto";
 import { computePostventaData } from "@/lib/postventaData";
-import { buzonForProject, sendEmail, type EmailAttachmentPayload } from "@/lib/emailWebhook";
+import { buzonForProject, sendEmail, type EmailAttachmentPayload, type GmailRef } from "@/lib/emailWebhook";
 import { buildEmailHtml, renderEmailVariables, EMAIL_ATTACHMENTS_MAX_BYTES } from "@/lib/emailTemplate";
 
 /** Pausa entre correo y correo, para no gatillar limites de envio de Gmail. */
@@ -198,6 +198,26 @@ export async function loadEmailAttachments(
   };
 }
 
+/**
+ * Guarda la referencia de Gmail del correo recien enviado, para amarrar la
+ * respuesta del cliente a este envio. Nunca rompe el envio: si la tabla aun no
+ * existe (falta la migracion 15) o falla la escritura, la respuesta igual se
+ * amarra despues por la direccion del cliente.
+ */
+async function saveGmailRef(emailMessageId: string, gmail: GmailRef) {
+  try {
+    await prisma.emailGmailRef.create({
+      data: {
+        email_message_id: emailMessageId,
+        gmail_message_id: gmail.messageId,
+        gmail_thread_id: gmail.threadId,
+      },
+    });
+  } catch (error: any) {
+    if (error?.code !== "P2021") console.error("No se pudo guardar la referencia de Gmail:", error);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Envio de un tramo
 // ---------------------------------------------------------------------------
@@ -331,7 +351,8 @@ export async function sendEmailsToReservations(opts: {
       adjuntos: opts.adjuntos,
     });
 
-    await prisma.emailMessage.create({
+    const row = await prisma.emailMessage.create({
+      select: { id: true },
       data: {
         reservation_id: reservationId,
         project_slug: slug,
@@ -346,6 +367,8 @@ export async function sendEmailsToReservations(opts: {
         sent_by: opts.sentBy,
       },
     });
+
+    if (sent.ok && sent.gmail) await saveGmailRef(row.id, sent.gmail);
 
     results.push({ reservationId, clientName: label, ok: sent.ok, error: sent.ok ? undefined : sent.error });
   }

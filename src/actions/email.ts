@@ -9,7 +9,9 @@ import {
   knownEmailProjectSlugs,
   emailWebhookConfigured,
   sendEmail,
+  sendEmailReply,
 } from "@/lib/emailWebhook";
+import { stripQuotedReply, replyTextToHtml, EMAIL_REPLY_MAX } from "@/lib/correoHilo";
 import {
   buildEmailHtml,
   renderEmailVariables,
@@ -137,6 +139,17 @@ export async function getEmailOverview({ projectSlug }: { projectSlug: string })
       }),
     ]);
 
+    // Respuestas sin leer (para el globito de la pestaña). Si falta la
+    // migracion 15 queda en null y el panel sigue funcionando igual.
+    let unreadReplies: number | null = null;
+    try {
+      unreadReplies = await prisma.emailReply.count({
+        where: { project_slug: { in: slugs }, direction: "IN", read_at: null },
+      });
+    } catch (error) {
+      if (!missingMigration(error)) console.error("Error contando respuestas sin leer:", error);
+    }
+
     return {
       success: true,
       projects: projects.map((p: any) => ({ slug: p.slug, name: p.name })),
@@ -144,6 +157,7 @@ export async function getEmailOverview({ projectSlug }: { projectSlug: string })
       configured: emailWebhookConfigured(),
       stats: { sentToday, sent7, sent30, sentTotal, failedTotal },
       recent,
+      unreadReplies,
     };
   } catch (error) {
     console.error("Error cargando el panel de correo:", error);
@@ -919,5 +933,305 @@ export async function getEmailMessageHtml(id: string) {
   } catch (error) {
     console.error("Error cargando el HTML del correo:", error);
     return { error: "Error al cargar el correo" };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Respuestas de los clientes (hilos)
+// ---------------------------------------------------------------------------
+
+const MISSING_REPLIES_MIGRATION_MSG =
+  "Falta aplicar la migración 15 (respuestas de correo) en la base de datos";
+
+/** Agrupa por hilo de Gmail; si no hay hilo, por cliente. */
+function threadKeyOf(r: { gmail_thread_id: string | null; reservation_id: string | null; id: string }) {
+  if (r.gmail_thread_id) return `t:${r.gmail_thread_id}`;
+  if (r.reservation_id) return `r:${r.reservation_id}`;
+  return `m:${r.id}`;
+}
+
+function whereForThreadKey(key: string): any | null {
+  const [kind, value] = [key.slice(0, 2), key.slice(2)];
+  if (!value) return null;
+  if (kind === "t:") return { gmail_thread_id: value };
+  if (kind === "r:") return { reservation_id: value, gmail_thread_id: null };
+  if (kind === "m:") return { id: value };
+  return null;
+}
+
+export async function getEmailThreads({
+  projectSlug = "ALL",
+  onlyUnread = false,
+  search = "",
+}: { projectSlug?: string; onlyUnread?: boolean; search?: string } = {}) {
+  const user = await requireAdmin();
+  if (!user) return { error: "No autorizado", threads: [] };
+
+  try {
+    const projects = await scopedProjects(projectSlug);
+    const slugs = projects.map((p: any) => p.slug);
+    if (slugs.length === 0) return { error: "No tienes proyectos de correo habilitados", threads: [] };
+
+    const where: any = { project_slug: { in: slugs } };
+    const term = search.trim();
+    if (term) {
+      where.OR = [
+        { client_name: { contains: term, mode: "insensitive" } },
+        { from_email: { contains: term, mode: "insensitive" } },
+        { subject: { contains: term, mode: "insensitive" } },
+      ];
+    }
+
+    const rows = await prisma.emailReply.findMany({
+      where,
+      orderBy: { message_at: "desc" },
+      take: 1000,
+      select: {
+        id: true,
+        direction: true,
+        project_slug: true,
+        reservation_id: true,
+        gmail_thread_id: true,
+        client_name: true,
+        from_email: true,
+        subject: true,
+        body_text: true,
+        status: true,
+        read_at: true,
+        message_at: true,
+      },
+    });
+
+    const projectNames = new Map(projects.map((p: any) => [p.slug, p.name]));
+    const byKey = new Map<string, any>();
+    for (const r of rows) {
+      const key = threadKeyOf(r);
+      let t = byKey.get(key);
+      if (!t) {
+        // rows viene del mas nuevo al mas viejo: el primero es el ultimo mensaje.
+        t = {
+          key,
+          clientName: r.client_name || r.from_email,
+          clientEmail: null as string | null,
+          projectSlug: r.project_slug,
+          projectName: projectNames.get(r.project_slug) || r.project_slug,
+          reservationId: r.reservation_id,
+          subject: r.subject,
+          lastAt: r.message_at,
+          lastDirection: r.direction,
+          lastSnippet: stripQuotedReply(r.body_text).replace(/\s+/g, " ").slice(0, 160),
+          unread: 0,
+          count: 0,
+        };
+        byKey.set(key, t);
+      }
+      t.count++;
+      if (r.direction === "IN") {
+        if (!t.clientEmail) t.clientEmail = r.from_email;
+        if (!r.read_at) t.unread++;
+      }
+    }
+
+    let threads = Array.from(byKey.values());
+    if (onlyUnread) threads = threads.filter((t) => t.unread > 0);
+
+    return {
+      success: true,
+      canReply: canSendBulk(user),
+      threads,
+      unreadTotal: threads.reduce((acc, t) => acc + t.unread, 0),
+    };
+  } catch (error) {
+    if (missingMigration(error)) return { error: MISSING_REPLIES_MIGRATION_MSG, threads: [] };
+    console.error("Error cargando las respuestas de correo:", error);
+    return { error: "Error al cargar las respuestas", threads: [] };
+  }
+}
+
+/** Abre un hilo: el correo original del portal y todos los mensajes, y marca como leido lo del cliente. */
+export async function getEmailThread(key: string) {
+  const user = await requireAdmin();
+  if (!user) return { error: "No autorizado" };
+
+  const where = whereForThreadKey(String(key || ""));
+  if (!where) return { error: "Conversación inválida" };
+
+  try {
+    const messages = await prisma.emailReply.findMany({
+      where,
+      orderBy: { message_at: "asc" },
+      take: 200,
+    });
+    if (messages.length === 0) return { error: "Conversación no encontrada" };
+    for (const slug of new Set(messages.map((m) => m.project_slug))) {
+      if (!canAccessProject(user, slug)) return { error: "Sin acceso a este proyecto" };
+    }
+
+    const originalId = messages.find((m) => m.email_message_id)?.email_message_id || null;
+    const original = originalId
+      ? await prisma.emailMessage.findUnique({
+          where: { id: originalId },
+          select: {
+            id: true,
+            subject: true,
+            to_email: true,
+            body_html: true,
+            sent_by: true,
+            created_at: true,
+            client_name: true,
+          },
+        })
+      : null;
+
+    const unreadIds = messages.filter((m) => m.direction === "IN" && !m.read_at).map((m) => m.id);
+    if (unreadIds.length) {
+      await prisma.emailReply.updateMany({
+        where: { id: { in: unreadIds } },
+        data: { read_at: new Date(), read_by: user.email },
+      });
+    }
+
+    // La ultima respuesta del cliente es a la que se contesta desde el portal.
+    const lastIn = [...messages].reverse().find((m) => m.direction === "IN" && m.gmail_message_id);
+
+    return {
+      success: true,
+      canReply: canSendBulk(user),
+      replyToId: lastIn?.id ?? null,
+      replyToEmail: lastIn?.from_email ?? null,
+      original,
+      messages: messages.map((m) => ({
+        id: m.id,
+        direction: m.direction,
+        fromEmail: m.from_email,
+        toEmail: m.to_email,
+        subject: m.subject,
+        text: m.body_text,
+        visibleText: stripQuotedReply(m.body_text),
+        hasHtml: Boolean(m.body_html),
+        hasAttachments: m.has_attachments,
+        status: m.status,
+        error: m.error,
+        sentBy: m.sent_by,
+        matchMethod: m.match_method,
+        messageAt: m.message_at,
+      })),
+      clientName: messages.find((m) => m.client_name)?.client_name || messages[0].from_email,
+      projectSlug: messages[0].project_slug,
+    };
+  } catch (error) {
+    if (missingMigration(error)) return { error: MISSING_REPLIES_MIGRATION_MSG };
+    console.error("Error abriendo la conversación de correo:", error);
+    return { error: "Error al abrir la conversación" };
+  }
+}
+
+/** HTML tal como lo mando el cliente (para verlo completo, en un marco sin scripts). */
+export async function getEmailReplyHtml(id: string) {
+  const user = await requireAdmin();
+  if (!user) return { error: "No autorizado" };
+  try {
+    const row = await prisma.emailReply.findUnique({
+      where: { id },
+      select: { body_html: true, body_text: true, project_slug: true },
+    });
+    if (!row) return { error: "Mensaje no encontrado" };
+    if (!canAccessProject(user, row.project_slug)) return { error: "Sin acceso a este proyecto" };
+    return { success: true, html: row.body_html, text: row.body_text };
+  } catch (error) {
+    console.error("Error cargando el mensaje:", error);
+    return { error: "Error al cargar el mensaje" };
+  }
+}
+
+/**
+ * Contesta al cliente desde el portal, dentro del mismo hilo de Gmail y desde
+ * la misma cuenta que le mando el correo original.
+ */
+export async function replyToEmailThread(data: { replyToId: string; body: string }) {
+  const user = await requireAdmin();
+  if (!user) return { error: "No autorizado" };
+  if (!canSendBulk(user)) return { error: "Tu cuenta no tiene permiso para responder correos" };
+
+  const text = String(data.body || "").trim();
+  if (!text) return { error: "Escribe la respuesta" };
+  if (text.length > EMAIL_REPLY_MAX) return { error: `La respuesta supera los ${EMAIL_REPLY_MAX} caracteres` };
+  if (!emailWebhookConfigured()) {
+    return { error: "Falta configurar el webhook de correo (N8N_EMAIL_WEBHOOK_*)" };
+  }
+
+  try {
+    const target = await prisma.emailReply.findUnique({ where: { id: data.replyToId } });
+    if (!target || target.direction !== "IN" || !target.gmail_message_id) {
+      return { error: "No se encontró el mensaje del cliente al que respondes" };
+    }
+    if (!canAccessProject(user, target.project_slug)) return { error: "Sin acceso a este proyecto" };
+    const buzon = buzonForProject(target.project_slug);
+    if (!buzon) return { error: `No hay una cuenta de correo asignada al proyecto ${target.project_slug}` };
+
+    const html = replyTextToHtml(text);
+    const sent = await sendEmailReply({
+      buzon,
+      gmailMessageId: target.gmail_message_id,
+      html,
+      texto: text,
+      proyectoSlug: target.project_slug,
+      mensajeId: crypto.randomUUID(),
+      enviadoPor: user.email,
+    });
+
+    const subject = target.subject
+      ? /^re:/i.test(target.subject)
+        ? target.subject
+        : `Re: ${target.subject}`
+      : null;
+
+    const row = await prisma.emailReply.create({
+      data: {
+        direction: "OUT",
+        project_slug: target.project_slug,
+        buzon,
+        reservation_id: target.reservation_id,
+        email_message_id: target.email_message_id,
+        match_method: target.match_method,
+        // Si n8n no devolvio el id, se deja vacio (el indice unico admite varios NULL).
+        gmail_message_id: sent.ok && sent.gmail ? sent.gmail.messageId : null,
+        gmail_thread_id: (sent.ok && sent.gmail?.threadId) || target.gmail_thread_id,
+        client_name: target.client_name,
+        from_email: user.email,
+        to_email: target.from_email,
+        subject: subject?.slice(0, 500) ?? null,
+        body_text: text,
+        body_html: html,
+        status: sent.ok ? "SENT" : "FAILED",
+        error: sent.ok ? null : sent.error.slice(0, 500),
+        sent_by: user.email,
+      },
+      select: { id: true },
+    });
+
+    try {
+      await prisma.auditLog.create({
+        data: {
+          action: "OTHER",
+          entity: "EmailReply",
+          entity_id: row.id,
+          details: `Respuesta por correo a ${target.client_name || target.from_email} (${target.from_email}) ${
+            sent.ok ? "enviada" : "FALLIDA"
+          }.`,
+          user_id: user.id,
+          user_email: user.email,
+        },
+      });
+    } catch (error) {
+      console.error("Error auditando la respuesta de correo:", error);
+    }
+
+    if (!sent.ok) return { error: sent.error };
+    return { success: true, id: row.id };
+  } catch (error) {
+    if (missingMigration(error)) return { error: MISSING_REPLIES_MIGRATION_MSG };
+    console.error("Error respondiendo el correo:", error);
+    return { error: "Error al enviar la respuesta" };
   }
 }

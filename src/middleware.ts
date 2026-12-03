@@ -35,6 +35,7 @@ export default auth((req) => {
         pathname === "/login" ||
         pathname.startsWith("/api/auth") ||
         pathname.startsWith("/api/cron") ||
+        pathname.startsWith("/api/webhooks") ||
         pathname === "/forgot-password" ||
         pathname === "/reset-password"
       ) {
@@ -49,8 +50,17 @@ export default auth((req) => {
     }
   }
 
-  // Public routes (accesibles sin sesion; /api/cron se protege con CRON_SECRET)
-  const publicPaths = ["/login", "/api/auth", "/api/cron", "/mantenimiento", "/forgot-password", "/reset-password"];
+  // Public routes (accesibles sin sesion; /api/cron se protege con CRON_SECRET
+  // y /api/webhooks con el secreto compartido con n8n)
+  const publicPaths = [
+    "/login",
+    "/api/auth",
+    "/api/cron",
+    "/api/webhooks",
+    "/mantenimiento",
+    "/forgot-password",
+    "/reset-password",
+  ];
   const isPublic = publicPaths.some((p) => pathname.startsWith(p));
 
   if (isPublic) return NextResponse.next();
