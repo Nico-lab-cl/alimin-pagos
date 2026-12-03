@@ -225,6 +225,8 @@ export async function sendEmailsToReservations(opts: {
   body: string;
   reservationIds: string[];
   adjuntos: EmailAttachmentPayload[];
+  /** Copia oculta ya validada (parseBccList); va en cada correo de la tanda. */
+  bcc?: string[];
   sentBy: string;
   batchTotal: number;
   startIndex: number;
@@ -310,6 +312,7 @@ export async function sendEmailsToReservations(opts: {
       buzon,
       modo: "REAL",
       to: emails.join(", "),
+      bcc: (opts.bcc || []).join(", "),
       subject,
       html,
       texto: bodyText,

@@ -12,6 +12,7 @@ import {
   FileText,
   Users,
   Eye,
+  EyeOff,
   Paperclip,
   CalendarClock,
 } from "lucide-react";
@@ -37,6 +38,7 @@ import {
   EMAIL_ATTACHMENTS_MAX_FILES,
   EMAIL_ATTACHMENTS_MAX_BYTES,
   EMAIL_ATTACHMENT_BLOCKED_EXT,
+  parseBccList,
 } from "@/lib/emailTemplate";
 import { ahoraEnChile, sumarDiasFecha, chileLocalToUtc, formatoFechaHoraChile } from "@/lib/horaChile";
 import EmailVariableSelector from "./EmailVariableSelector";
@@ -47,6 +49,8 @@ const CHUNK_SIZE = 5;
 const MAX_PER_BATCH = 250;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+const BCC_STORAGE_KEY = "correo-masivo:cco";
 
 const AUDIENCE_OPTIONS: { id: EmailAudience; label: string }[] = [
   { id: "TODOS", label: "Todos los clientes" },
@@ -109,6 +113,25 @@ export default function EmailComposer({
   const [testEmail, setTestEmail] = useState("");
   const [testing, setTesting] = useState(false);
 
+  // Copia oculta (CCO): le llega una copia de cada correo de la tanda sin que
+  // el cliente lo vea. Se recuerda en este navegador para no reescribirla.
+  const [bccRaw, setBccRaw] = useState("");
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(BCC_STORAGE_KEY);
+      if (saved) setBccRaw(saved);
+    } catch {}
+  }, []);
+  const updateBcc = (value: string) => {
+    setBccRaw(value);
+    try {
+      localStorage.setItem(BCC_STORAGE_KEY, value);
+    } catch {}
+  };
+  const bccParsed = parseBccList(bccRaw);
+  const bccList = bccParsed.ok ? bccParsed.list : [];
+  const bccError = bccParsed.ok ? null : bccParsed.error;
+
   // Adjuntos: cada archivo se sube apenas se elige y queda por id; el envio
   // (ahora o programado) solo manda los ids.
   const [attachments, setAttachments] = useState<Attachment[]>([]);
@@ -133,11 +156,13 @@ export default function EmailComposer({
   const scheduleError =
     sendMode !== "schedule"
       ? null
-      : !scheduledAt
-        ? "Elige una fecha y hora válidas"
-        : scheduledAt.getTime() < nowMs + 5 * 60_000
-          ? "Tiene que ser al menos 5 minutos más tarde que la hora actual de Chile"
-          : null;
+      : bccRaw.trim()
+        ? "Los envíos programados todavía no llevan copia oculta: usa «Enviar ahora» o deja vacío el campo CCO"
+        : !scheduledAt
+          ? "Elige una fecha y hora válidas"
+          : scheduledAt.getTime() < nowMs + 5 * 60_000
+            ? "Tiene que ser al menos 5 minutos más tarde que la hora actual de Chile"
+            : null;
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -344,6 +369,7 @@ export default function EmailComposer({
     if (subject.length > EMAIL_SUBJECT_MAX) return `El asunto supera los ${EMAIL_SUBJECT_MAX} caracteres`;
     if (!body.trim()) return "Escribe el cuerpo del correo";
     if (body.length > EMAIL_BODY_MAX) return `El mensaje supera los ${EMAIL_BODY_MAX} caracteres`;
+    if (bccError) return bccError;
     return null;
   };
 
@@ -364,7 +390,8 @@ export default function EmailComposer({
     setProgress({ done: 0, total: targets.length, ok: 0, failed: 0 });
     setFailures([]);
 
-    const startRes = await startEmailBatch({ projectSlug, audience, total: targets.length });
+    const bcc = bccList.join(", ");
+    const startRes = await startEmailBatch({ projectSlug, audience, total: targets.length, bcc });
     if ((startRes as any).error) {
       toast.error((startRes as any).error);
       setSending(false);
@@ -390,6 +417,7 @@ export default function EmailComposer({
           batchTotal: targets.length,
           startIndex: i,
           attachmentIds,
+          bcc,
         });
 
         if (res.error) {
@@ -500,14 +528,16 @@ export default function EmailComposer({
         to: testEmail,
         reservationId: previewClient?.id ?? null,
         attachmentIds,
+        bcc: bccList.join(", "),
       });
       if ((res as any).error) {
         toast.error((res as any).error);
       } else {
+        const copia = bccList.length ? ` (copia oculta a ${bccList.join(", ")})` : "";
         toast.success(
           previewClient
-            ? `Correo de prueba enviado a ${(res as any).sentTo}, con los datos de ${previewClient.clientName}`
-            : `Correo de prueba enviado a ${(res as any).sentTo}`
+            ? `Correo de prueba enviado a ${(res as any).sentTo}${copia}, con los datos de ${previewClient.clientName}`
+            : `Correo de prueba enviado a ${(res as any).sentTo}${copia}`
         );
       }
     } catch (err) {
@@ -575,6 +605,35 @@ export default function EmailComposer({
             <FileText className="w-3.5 h-3.5" />
             Usar una plantilla
           </button>
+        </div>
+
+        <div>
+          <div className="flex items-center justify-between mb-1.5">
+            <label className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              <EyeOff className="w-3.5 h-3.5" />
+              Copia oculta · CCO (opcional)
+            </label>
+            {bccList.length > 0 && !bccError && (
+              <span className="text-[10px] font-bold text-slate-400">
+                {bccList.length} correo(s)
+              </span>
+            )}
+          </div>
+          <input
+            type="text"
+            value={bccRaw}
+            onChange={(e) => updateBcc(e.target.value)}
+            placeholder="inmobiliaria@aliminspa.cl"
+            disabled={sending}
+            className={cn(
+              "w-full bg-slate-50 border rounded-xl px-4 py-2.5 text-sm text-slate-800 focus:border-brand-500 outline-none transition-all font-medium disabled:opacity-60",
+              bccError ? "border-red-300" : "border-slate-200"
+            )}
+          />
+          <p className={cn("text-[10px] font-semibold mt-1", bccError ? "text-red-700" : "text-slate-400")}>
+            {bccError ||
+              "Le llega una copia de cada correo, con el destinatario a la vista, sin que el cliente lo sepa. Para varios, sepáralos con coma."}
+          </p>
         </div>
 
         <div>
@@ -894,6 +953,7 @@ export default function EmailComposer({
           <p className="text-[10px] font-semibold text-slate-400 mt-0.5">
             Se envían en tramos de {CHUNK_SIZE}, espaciados
             {attachments.length > 0 && ` · ${attachments.length} adjunto(s)`}
+            {bccList.length > 0 && ` · CCO a ${bccList.join(", ")}`}
           </p>
         </div>
 
@@ -975,6 +1035,13 @@ export default function EmailComposer({
             </h3>
             <p className="text-xs font-medium text-slate-500 leading-relaxed">
               Asunto: <span className="font-bold text-slate-700">{subject}</span>
+              {bccList.length > 0 && (
+                <>
+                  <br />
+                  Copia oculta a: <span className="font-bold text-slate-700">{bccList.join(", ")}</span>{" "}
+                  (le llegan {selected.size} copias, una por cliente)
+                </>
+              )}
               {attachments.length > 0 && (
                 <>
                   <br />

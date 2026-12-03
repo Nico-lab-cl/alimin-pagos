@@ -30,6 +30,33 @@ export const EMAIL_ATTACHMENT_BLOCKED_EXT = [
 /** Tope de anticipacion para programar una tanda. */
 export const EMAIL_SCHEDULE_MAX_DAYS = 90;
 
+/**
+ * Copia oculta (CCO): una o varias direcciones que reciben una copia de CADA
+ * correo de la tanda sin que el cliente las vea (por ejemplo
+ * inmobiliaria@aliminspa.cl, para tener registro de que se mando y a quien).
+ */
+export const EMAIL_BCC_MAX = 5;
+
+/**
+ * Lee el campo CCO tal como lo escribe postventa (separado por comas, punto y
+ * coma o espacios). Devuelve las direcciones limpias y sin repetir, o el error
+ * para mostrar. Vacio = sin copia oculta. Se usa igual en la pantalla y en el
+ * servidor, que no confia en lo que manda el navegador.
+ */
+export function parseBccList(raw: string | null | undefined): { ok: true; list: string[] } | { ok: false; error: string } {
+  const parts = String(raw || "")
+    .split(/[\s,;]+/)
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  const list = Array.from(new Set(parts));
+  const bad = list.find((e) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e));
+  if (bad) return { ok: false, error: `«${bad}» no es un correo válido para la copia oculta` };
+  if (list.length > EMAIL_BCC_MAX) {
+    return { ok: false, error: `La copia oculta admite hasta ${EMAIL_BCC_MAX} correos` };
+  }
+  return { ok: true, list };
+}
+
 export type EmailVariableCategory = "CLIENTE" | "TERRENO" | "FINANCIERO";
 
 export type EmailTemplateVariable = {

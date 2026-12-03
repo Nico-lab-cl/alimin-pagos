@@ -53,6 +53,11 @@ export type EmailPayload = {
   buzon: Buzon;
   modo: "REAL" | "PRUEBA";
   to: string;
+  /**
+   * Copia oculta, direcciones separadas por coma ("" = sin copia). En n8n el
+   * nodo Gmail la toma en Options → BCC desde body.bcc.
+   */
+  bcc?: string;
   subject: string;
   html: string;
   texto: string;
@@ -98,6 +103,7 @@ export async function sendEmail(payload: EmailPayload): Promise<SendResult> {
     buzon: payload.buzon,
     modo: payload.modo,
     to: payload.to,
+    bcc: payload.bcc ?? "",
     subject: payload.subject,
     html: payload.html,
     texto: payload.texto,

@@ -20,6 +20,7 @@ import {
   EMAIL_ATTACHMENTS_MAX_BYTES,
   EMAIL_ATTACHMENT_BLOCKED_EXT,
   EMAIL_SCHEDULE_MAX_DAYS,
+  parseBccList,
 } from "@/lib/emailTemplate";
 import {
   EMAIL_AUDIENCES as AUDIENCES,
@@ -317,10 +318,18 @@ export async function deleteEmailTemplate(id: string) {
 // Envio
 // ---------------------------------------------------------------------------
 
-export async function startEmailBatch(data: { projectSlug: string; audience: string; total: number }) {
+export async function startEmailBatch(data: {
+  projectSlug: string;
+  audience: string;
+  total: number;
+  bcc?: string;
+}) {
   const user = await requireAdmin();
   if (!user) return { error: "No autorizado" };
   if (!canSendBulk(user)) return { error: "Tu cuenta no tiene permiso para enviar correos masivos" };
+
+  const bcc = parseBccList(data.bcc);
+  if (!bcc.ok) return { error: bcc.error };
 
   const batchId = crypto.randomUUID();
 
@@ -332,7 +341,9 @@ export async function startEmailBatch(data: { projectSlug: string; audience: str
         entity_id: batchId,
         details: `Inicio de envío masivo por correo: ${data.total} correos a "${
           AUDIENCE_LABELS[data.audience as EmailAudience] ?? data.audience
-        }" (proyecto: ${data.projectSlug}).`,
+        }" (proyecto: ${data.projectSlug}).${
+          bcc.list.length ? ` Copia oculta a: ${bcc.list.join(", ")}.` : ""
+        }`,
         user_id: user.id,
         user_email: user.email,
       },
@@ -375,6 +386,8 @@ export async function sendEmailChunk(data: {
   startIndex?: number;
   /** Adjuntos ya subidos con uploadEmailAttachment. */
   attachmentIds?: string[];
+  /** Copia oculta: va en cada correo del tramo. */
+  bcc?: string;
 }): Promise<{ error?: string; results?: EmailChunkResult[] }> {
   const user = await requireAdmin();
   if (!user) return { error: "No autorizado" };
@@ -382,6 +395,8 @@ export async function sendEmailChunk(data: {
 
   const draftError = validateDraft(data.subject, data.body, data.attachmentIds);
   if (draftError) return { error: draftError };
+  const bcc = parseBccList(data.bcc);
+  if (!bcc.ok) return { error: bcc.error };
   if (!data.reservationIds?.length) return { error: "No hay destinatarios en este tramo" };
   if (data.reservationIds.length > MAX_CHUNK) {
     return { error: `Un tramo no puede superar los ${MAX_CHUNK} correos` };
@@ -410,6 +425,7 @@ export async function sendEmailChunk(data: {
       body: data.body,
       reservationIds: data.reservationIds,
       adjuntos: attachments.adjuntos,
+      bcc: bcc.list,
       sentBy: user.email,
       batchTotal: data.batchTotal ?? data.reservationIds.length,
       startIndex: data.startIndex ?? 0,
@@ -440,6 +456,8 @@ export async function sendEmailTest(data: {
   reservationId?: string | null;
   /** Los mismos adjuntos de la tanda: la prueba sirve justamente para ver que lleguen. */
   attachmentIds?: string[];
+  /** La misma copia oculta de la tanda, para comprobar que le llega. */
+  bcc?: string;
 }) {
   const user = await requireAdmin();
   if (!user) return { error: "No autorizado" };
@@ -449,6 +467,8 @@ export async function sendEmailTest(data: {
   if (!to || !EMAIL_REGEX.test(to)) return { error: "Correo de prueba inválido" };
   const draftError = validateDraft(data.subject, data.body, data.attachmentIds);
   if (draftError) return { error: draftError };
+  const bcc = parseBccList(data.bcc);
+  if (!bcc.ok) return { error: bcc.error };
   if (!emailWebhookConfigured()) {
     return { error: "Falta configurar el webhook de correo (N8N_EMAIL_WEBHOOK_*)" };
   }
@@ -478,6 +498,7 @@ export async function sendEmailTest(data: {
       buzon,
       modo: "PRUEBA",
       to,
+      bcc: bcc.list.join(", "),
       subject,
       html,
       texto: bodyText,
@@ -513,7 +534,7 @@ export async function sendEmailTest(data: {
     });
 
     if (!sent.ok) return { error: sent.error };
-    return { success: true, sentTo: to };
+    return { success: true, sentTo: to, bcc: bcc.list };
   } catch (error) {
     console.error("Error enviando correo de prueba:", error);
     return { error: "Error al enviar el correo de prueba" };
