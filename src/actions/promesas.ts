@@ -22,7 +22,6 @@ import { rutConPuntos } from "@/lib/promesas/datos";
 import {
   ESTADOS_ACTIVOS,
   generarPromesa,
-  registrarEnBitacora,
   sincronizarPromesa,
 } from "@/lib/promesas/servicio";
 
@@ -346,8 +345,9 @@ export async function cancelarPromesa(promesaId: string) {
       ftdId = existente.id;
     }
     const doc = await cancelarDocumento(ftdId);
-    await sincronizarPromesa(p, doc);
-    await registrarEnBitacora(p.reservation_id, `Promesa cancelada por ${user.email}`, user.name || user.email);
+    // Una sola nota, con quien cancelo. Si el aviso de FirmaTuDocu gano la
+    // carrera, ya hay una nota "Promesa cancelada" y no se agrega otra.
+    await sincronizarPromesa(p, doc, { canceladaPor: { email: user.email, nombre: user.name || user.email } });
     return { success: true };
   } catch (e) {
     return { error: mensajeDeError(e) };

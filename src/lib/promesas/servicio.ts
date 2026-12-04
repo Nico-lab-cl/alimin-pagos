@@ -77,7 +77,15 @@ const AVANCE: Record<string, number> = {
   CANCELADO: 3,
 };
 
-export async function sincronizarPromesa(promesa: PromesaFirma, doc: FtdDocumento): Promise<PromesaFirma> {
+export async function sincronizarPromesa(
+  recibida: PromesaFirma,
+  doc: FtdDocumento,
+  opciones: { canceladaPor?: { email: string; nombre: string } } = {},
+): Promise<PromesaFirma> {
+  // Se compara contra la fila tal como esta AHORA en la base, no contra la
+  // copia que trajo quien llama: el webhook y los botones pueden llegar casi a
+  // la vez, y asi cada firma y cada cambio de estado se anota una sola vez.
+  const promesa = (await prisma.promesaFirma.findUnique({ where: { id: recibida.id } })) ?? recibida;
   if ((AVANCE[doc.estado] ?? 0) < (AVANCE[promesa.estado] ?? 0)) {
     // Aviso desordenado (llego despues de uno mas nuevo): no se retrocede.
     return promesa;
@@ -102,9 +110,33 @@ export async function sincronizarPromesa(promesa: PromesaFirma, doc: FtdDocument
     },
   });
 
+  // Cada firma nueva, en el orden en que firmaron. Va antes que el cambio de
+  // estado para que en la bitacora (lo mas nuevo arriba) el estado quede encima.
+  const yaFirmados = new Set(
+    ((promesa.firmantes as any[]) || []).filter((f) => f?.estado === "FIRMADO").map((f) => f.id),
+  );
+  const nuevasFirmas = doc.firmantes
+    .filter((f) => f.estado === "FIRMADO" && !yaFirmados.has(f.id))
+    .sort((a, b) => String(a.firmadoEn || "").localeCompare(String(b.firmadoEn || "")));
+  const prueba = actual.entorno === "pruebas" ? " [prueba]" : "";
+  for (const f of nuevasFirmas) {
+    const rol = f.rol ? ` (${f.rol.toLowerCase()})` : "";
+    await registrarEnBitacora(actual.reservation_id, `Firmó la promesa ${f.nombre}${rol}${prueba}`);
+  }
+
   const yaCambio = promesa.estado !== actual.estado;
   if (yaCambio) {
-    await registrarEnBitacora(actual.reservation_id, textoDeEstado(actual));
+    const quien = actual.estado === "CANCELADO" ? opciones.canceladaPor : undefined;
+    if (quien) {
+      const codigo = actual.ftd_codigo ? ` (${actual.ftd_codigo})` : "";
+      await registrarEnBitacora(
+        actual.reservation_id,
+        `Promesa cancelada por ${quien.email}${codigo}${prueba}`,
+        quien.nombre,
+      );
+    } else {
+      await registrarEnBitacora(actual.reservation_id, textoDeEstado(actual));
+    }
   }
 
   if (actual.estado === "COMPLETADO" && actual.entorno === "produccion" && !actual.documento_id) {
