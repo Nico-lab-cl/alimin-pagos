@@ -143,7 +143,7 @@ export async function previsualizarPromesa(reservationId: string) {
       plantilla: g.plantilla.nombre,
       faltantes: g.faltantes,
       avisos: g.avisos,
-      firmantes: armarFirmantes(g, user, enPruebas).map((f) => ({ nombre: f.nombre, rol: f.rol || "", email: f.email })),
+      firmantes: armarFirmantes(g, enPruebas).map((f) => ({ nombre: f.nombre, rol: f.rol || "", email: f.email })),
       enPruebas,
     };
   } catch (e) {
@@ -151,9 +151,14 @@ export async function previsualizarPromesa(reservationId: string) {
   }
 }
 
+/**
+ * Los firmantes van siempre a sus correos de verdad: el comprador al de su
+ * ficha y la inmobiliaria a inmobiliaria@aliminspa.cl, tambien en pruebas
+ * (decidido por el usuario el 04-12-2026). Por eso en pruebas se usa solo un
+ * cliente de prueba. Lo unico que se omite en pruebas es el celular.
+ */
 function armarFirmantes(
   g: Exclude<Awaited<ReturnType<typeof generarPromesa>>, { error: string }>,
-  user: Usuario,
   enPruebas: boolean,
 ): FtdNuevoFirmante[] {
   const compradores: FtdNuevoFirmante[] = g.datos.compradores.map((c) => {
@@ -161,7 +166,7 @@ function armarFirmantes(
     return {
       nombre: c.nombre,
       rut: (c.rut && rutConPuntos(c.rut)) || c.rut || "",
-      email: enPruebas ? user.email : c.email || "",
+      email: c.email || "",
       ...(!enPruebas && tel.ok ? { celular: `+${tel.e164}` } : {}),
       rol: "Promitente comprador",
     };
@@ -171,7 +176,7 @@ function armarFirmantes(
   const vendedora: FtdNuevoFirmante = {
     nombre: rep.nombre,
     rut: rep.rut,
-    email: enPruebas ? user.email : rep.email,
+    email: rep.email,
     rol: "Promitente vendedora",
   };
   return [...compradores, vendedora];
@@ -217,7 +222,7 @@ export async function enviarPromesaAFirma(reservationId: string) {
       return { error: `Faltan datos en la ficha: ${g.faltantes.join(", ")}.` };
     }
     const enPruebas = esAmbienteDePruebas();
-    const firmantes = armarFirmantes(g, user, enPruebas);
+    const firmantes = armarFirmantes(g, enPruebas);
     const sinRutValido = firmantes.filter((f) => !rutConPuntos(f.rut));
     if (sinRutValido.length) {
       return { error: `RUT inválido: ${sinRutValido.map((f) => `${f.nombre} (${f.rut || "vacío"})`).join(", ")}.` };

@@ -115,7 +115,7 @@ export default function PromesaFirmaCard({
       if ("error" in r && r.error) { toast.error(r.error, { duration: 9000 }); await cargar(); return; }
       toast.success(`Promesa enviada a firma${"codigo" in r && r.codigo ? ` (${r.codigo})` : ""}`, {
         description: "enPruebas" in r && r.enPruebas
-          ? "Ambiente de pruebas: los correos llegan a tu casilla, no a la del cliente."
+          ? "Ambiente de pruebas: el correo de firma le llega al cliente de la ficha; después, a la inmobiliaria."
           : "FirmaTuDocu le avisa a cada firmante por correo y WhatsApp.",
         duration: 8000,
       });
@@ -201,8 +201,9 @@ export default function PromesaFirmaCard({
         <>
           {entorno === "pruebas" && (
             <p className="text-[11px] font-semibold text-amber-700 bg-amber-50/60 border border-amber-100 rounded-lg px-3 py-2">
-              Ambiente de pruebas: nada se firma de verdad ni se cobra. Todos los correos de firma llegan a tu casilla,
-              nunca a la del cliente, y el PDF no se guarda en sus documentos.
+              Ambiente de pruebas: nada se firma de verdad ni se cobra. Los correos de firma
+              sí llegan de verdad al correo de la ficha y a la inmobiliaria: úsalo solo con un cliente de prueba. El PDF
+              no se guarda en sus documentos.
             </p>
           )}
 
@@ -280,7 +281,9 @@ export default function PromesaFirmaCard({
                       {previa.enPruebas ? "Sí, enviar (prueba)" : "Sí, enviar a firma"}
                     </button>
                     <span className="text-[10px] font-semibold text-slate-500">
-                      {previa.enPruebas ? "Los correos llegan a tu casilla." : "Cada envío se factura, aunque después se cancele."}
+                      {previa.enPruebas
+                        ? `Es una prueba, pero el correo le llega de verdad a ${previa.firmantes[0]?.email}.`
+                        : "Cada envío se factura, aunque después se cancele."}
                     </span>
                   </>
                 )}
