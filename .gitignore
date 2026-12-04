@@ -59,4 +59,4 @@ next-env.d.ts
 !eslint.config.mjs
 *.mp4
 comprobante
-promesa*
+/promesa*

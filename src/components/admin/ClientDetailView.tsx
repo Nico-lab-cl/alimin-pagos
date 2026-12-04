@@ -22,6 +22,8 @@ import {
 import PreviewModal from "@/components/shared/PreviewModal";
 import ClientPOVModal from "@/components/admin/ClientPOVModal";
 import CoTitularesCard from "@/components/admin/CoTitularesCard";
+import PromesaFirmaCard from "@/components/admin/PromesaFirmaCard";
+import EliminarClienteBoton from "@/components/admin/EliminarClienteBoton";
 import DocumentosCliente from "@/components/shared/DocumentosCliente";
 import { cn } from "@/lib/utils";
 
@@ -896,6 +898,13 @@ export default function ClientDetailView({ selectedClient, onBack, onUpdate, pro
             <Eye className="w-3.5 h-3.5" />
             Vista Cliente
           </button>
+          <EliminarClienteBoton
+            reservationId={selectedClient.id}
+            onEliminado={() => {
+              onBack();
+              onUpdate();
+            }}
+          />
 
           <button 
             onClick={() => setShowPaymentModal(true)}
@@ -1947,6 +1956,8 @@ export default function ClientDetailView({ selectedClient, onBack, onUpdate, pro
 
       {activeTab === "DOCS" && (
         <div className="space-y-6">
+          <PromesaFirmaCard reservationId={selectedClient.id} onCambio={() => recargarDocsCliente()} />
+
           {/* Arriba, exactamente lo que ve el cliente en su portal: mismas dos
               pestanas, mismas columnas. Antes esta seccion vivia dentro de Datos
               Generales como una lista plana de archivos, que no dejaba ver que

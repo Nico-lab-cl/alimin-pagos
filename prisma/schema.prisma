@@ -152,6 +152,7 @@ model Reservation {
   receipts               PaymentReceipt[]
   documents              ReservationDocument[]
   coOwners               ReservationCoOwner[]
+  promesasFirma          PromesaFirma[]
   lot                    Lot                   @relation(fields: [lot_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   project                Project               @relation(fields: [project_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   user                   User                  @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
@@ -595,5 +596,49 @@ model ProjectPhoto {
 
   @@index([project_id, post_id, sort_order], map: "idx_project_photos_project")
   @@map("project_photos")
+  @@schema("pagos")
+}
+
+/// Promesa de compraventa enviada a firma electronica con FirmaTuDocu
+/// (migracion 16). Un envio por fila; el PDF notariado queda en
+/// reservation_documents (documento_id) cuando vuelve del notario.
+model PromesaFirma {
+  id               String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  reservation_id   String      @db.Uuid
+  project_slug     String      @db.VarChar(100)
+  entorno          String      @db.VarChar(20)
+  idempotency_key  String      @unique @db.VarChar(200)
+  ftd_document_id  String?     @unique @db.VarChar(100)
+  ftd_codigo       String?     @db.VarChar(50)
+  titulo           String      @db.VarChar(200)
+  estado           String      @db.VarChar(20)
+  firmantes        Json?
+  url_verificacion String?     @db.VarChar(500)
+  documento_id     String?     @db.Uuid
+  error            String?
+  enviado_por      String?     @db.VarChar(255)
+  enviado_en       DateTime?   @db.Timestamptz(6)
+  firmado_en       DateTime?   @db.Timestamptz(6)
+  notariado_en     DateTime?   @db.Timestamptz(6)
+  cancelado_en     DateTime?   @db.Timestamptz(6)
+  created_at       DateTime?   @default(now()) @db.Timestamptz(6)
+  updated_at       DateTime?   @default(now()) @updatedAt @db.Timestamptz(6)
+  reservation      Reservation @relation(fields: [reservation_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([reservation_id, created_at(sort: Desc)], map: "idx_promesa_firmas_reservation")
+  @@index([estado], map: "idx_promesa_firmas_estado")
+  @@map("promesa_firmas")
+  @@schema("pagos")
+}
+
+/// Avisos (webhooks) de FirmaTuDocu ya procesados: el mismo aviso puede
+/// llegar mas de una vez.
+model FirmaTuDocuEvento {
+  id              String    @id @db.VarChar(100)
+  tipo            String    @db.VarChar(50)
+  ftd_document_id String?   @db.VarChar(100)
+  recibido_en     DateTime? @default(now()) @db.Timestamptz(6)
+
+  @@map("firmatudocu_eventos")
   @@schema("pagos")
 }
