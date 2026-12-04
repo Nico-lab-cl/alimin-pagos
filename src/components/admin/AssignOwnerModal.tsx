@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
-import { X, Loader2, UserPlus, FileText, MapPin, Briefcase, Hash } from "lucide-react";
+import { useMemo, useState } from "react";
+import { X, Loader2, UserPlus, FileText, MapPin, Briefcase, Hash, CheckCircle2, AlertTriangle } from "lucide-react";
 import { assignLotOwner } from "@/actions/postventa";
 import { toast } from "sonner";
+import { ESTADOS_CIVILES, faltantesParaContrato, pieDelPlan, rutConPuntos } from "@/lib/clienteContrato";
 
 interface Props {
   lot: any;
@@ -12,9 +13,18 @@ interface Props {
   onSuccess: () => void;
 }
 
+const clp = (n: number) => "$" + Math.round(n || 0).toLocaleString("es-CL");
+
+/**
+ * Crear el cliente de un lote. Los campos con * son los que pide la promesa de
+ * compraventa: sin ellos no se deja guardar (la misma regla corre en el
+ * servidor, ver src/lib/clienteContrato.ts). El resto es opcional.
+ */
 export default function AssignOwnerModal({ lot, projectSlug, onClose, onSuccess }: Props) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [intentado, setIntentado] = useState(false);
+  const precioDelLote: number | null = lot.price_total_clp > 0 ? lot.price_total_clp : null;
   const [form, setForm] = useState({
     name: "",
     lastName: "",
@@ -28,6 +38,7 @@ export default function AssignOwnerModal({ lot, projectSlug, onClose, onSuccess 
     marital_status: "",
     profession: "",
     nationality: "Chilena",
+    price_total_clp: precioDelLote ?? 0,
     pie: lot.pie || 0,
     pie_status: "APPROVED",
     reservation_price: lot.reservation_amount_clp || 0,
@@ -45,11 +56,27 @@ export default function AssignOwnerModal({ lot, projectSlug, onClose, onSuccess 
 
   const set = (key: string, val: any) => setForm(f => ({ ...f, [key]: val }));
 
+  const numeros = {
+    price_total_clp: Number(form.price_total_clp),
+    reservation_price: Number(form.reservation_price),
+    cuotas: Number(form.cuotas),
+    valor_cuota: Number(form.valor_cuota),
+    last_installment_value: Number(form.last_installment_value),
+  };
+  const faltan = useMemo(() => faltantesParaContrato({ ...form, ...numeros }), [form]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pieCalculado = pieDelPlan({ ...form, ...numeros });
+  const pieAnotado = Number(form.pie) || 0;
+  const pieNoCalza =
+    pieCalculado !== null &&
+    pieAnotado > 0 &&
+    pieAnotado !== pieCalculado &&
+    pieAnotado !== pieCalculado - numeros.reservation_price;
+
   const handleSubmit = async () => {
-    if (!form.name.trim()) return setError("El nombre es obligatorio.");
-    if (!form.email.trim()) return setError("El correo es obligatorio.");
-    // El telefono puede faltar: hay promesas que llegan sin el. Sin telefono el
-    // cliente no recibe WhatsApp hasta que postventa lo agregue en la ficha.
+    setIntentado(true);
+    if (faltan.length > 0) {
+      return setError(`Faltan datos para el contrato: ${faltan.join(", ")}.`);
+    }
 
     setSaving(true);
     setError("");
@@ -59,11 +86,13 @@ export default function AssignOwnerModal({ lot, projectSlug, onClose, onSuccess 
         lotId: lot.id,
         projectSlug,
         ...form,
+        rut: rutConPuntos(form.rut) || form.rut,
+        price_total_clp: numeros.price_total_clp,
         pie: Number(form.pie),
-        reservation_price: Number(form.reservation_price),
-        cuotas: Number(form.cuotas),
-        valor_cuota: Number(form.valor_cuota),
-        last_installment_value: Number(form.last_installment_value),
+        reservation_price: numeros.reservation_price,
+        cuotas: numeros.cuotas,
+        valor_cuota: numeros.valor_cuota,
+        last_installment_value: numeros.last_installment_value,
         installments_paid: Number(form.installments_paid),
         daily_penalty: Number(form.daily_penalty),
         due_day: Number(form.due_day),
@@ -74,7 +103,7 @@ export default function AssignOwnerModal({ lot, projectSlug, onClose, onSuccess 
         setError(res.error);
       } else {
         toast.success("Dueño asignado correctamente", {
-          description: `Se ha creado la reserva para ${form.name}`
+          description: `${form.name} quedó con todos los datos para su promesa.`,
         });
         onSuccess();
       }
@@ -87,6 +116,13 @@ export default function AssignOwnerModal({ lot, projectSlug, onClose, onSuccess 
 
   const inputCls = "w-full bg-white border border-[#E2E8F0] rounded-lg px-3 py-2 text-sm text-[#191c1e] focus:border-brand-600 focus:ring-2 focus:ring-brand-600/10 focus:outline-none transition-all font-medium placeholder:text-[#64748B]/40";
   const labelCls = "block text-[10px] text-[#64748B] uppercase font-bold tracking-wider mb-1.5";
+  // Borde rojo en un obligatorio vacio, solo despues del primer intento de guardar.
+  const req = (v: unknown) =>
+    intentado && (v === undefined || v === null || String(v).trim() === "" || v === 0)
+      ? `${inputCls} border-red-300 bg-red-50/40`
+      : inputCls;
+  const Obl = () => <span className="text-red-500">*</span>;
+  const rutMalo = form.rut.trim() !== "" && !rutConPuntos(form.rut);
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-fade-in" onClick={onClose}>
@@ -99,7 +135,9 @@ export default function AssignOwnerModal({ lot, projectSlug, onClose, onSuccess 
             </div>
             <div>
               <h2 className="text-xl font-bold text-slate-800 tracking-tight">Asignar Dueño</h2>
-              <p className="text-xs font-medium text-[#64748B] mt-0.5">Lote #{lot.number} {lot.stage ? `- ${lot.stage}` : ''}</p>
+              <p className="text-xs font-medium text-[#64748B] mt-0.5">
+                Lote #{lot.number} {lot.stage ? `- ${lot.stage}` : ''} · Los campos con <span className="text-red-500 font-bold">*</span> son obligatorios: los pide la promesa de compraventa.
+              </p>
             </div>
           </div>
           <button onClick={onClose} className="w-9 h-9 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-center text-slate-500 hover:bg-red-50 hover:border-red-200 hover:text-red-600 transition-all cursor-pointer">
@@ -109,114 +147,143 @@ export default function AssignOwnerModal({ lot, projectSlug, onClose, onSuccess 
 
         {/* Form Body */}
         <div className="p-8 grid grid-cols-1 lg:grid-cols-2 gap-8">
-          
+
           {/* Left Column: Personal Data */}
           <div className="space-y-6">
-            <h3 className="text-[11px] font-bold text-[#64748B] uppercase tracking-wider flex items-center gap-2"><UserPlus className="w-3 h-3"/> Datos Personales</h3>
-            
+            <h3 className="text-[11px] font-bold text-[#64748B] uppercase tracking-wider flex items-center gap-2"><UserPlus className="w-3 h-3"/> Comprador</h3>
+
             <div className="grid grid-cols-2 gap-4">
               <div className="col-span-2 sm:col-span-1">
-                <label className={labelCls}>Nombres *</label>
-                <input value={form.name} onChange={e => set("name", e.target.value)} placeholder="Ej: Juan" className={inputCls} />
+                <label className={labelCls}>Nombres <Obl /></label>
+                <input value={form.name} onChange={e => set("name", e.target.value)} placeholder="Ej: Juan Pablo" className={req(form.name)} />
               </div>
               <div className="col-span-2 sm:col-span-1">
-                <label className={labelCls}>Apellidos</label>
-                <input value={form.lastName} onChange={e => set("lastName", e.target.value)} placeholder="Ej: Pérez" className={inputCls} />
+                <label className={labelCls}>Apellidos <Obl /></label>
+                <input value={form.lastName} onChange={e => set("lastName", e.target.value)} placeholder="Ej: Pérez Soto" className={req(form.lastName)} />
+              </div>
+              <div className="col-span-2 sm:col-span-1">
+                <label className={labelCls}>RUT <Obl /></label>
+                <input
+                  value={form.rut}
+                  onChange={e => set("rut", e.target.value)}
+                  onBlur={() => { const r = rutConPuntos(form.rut); if (r) set("rut", r); }}
+                  placeholder="12.345.678-9"
+                  className={rutMalo ? `${inputCls} border-red-300 bg-red-50/40` : req(form.rut)}
+                />
+                {rutMalo && <p className="text-[10px] text-red-600 font-semibold mt-1">El dígito verificador no calza.</p>}
+              </div>
+              <div className="col-span-2 sm:col-span-1">
+                <label className={labelCls}>Nacionalidad <Obl /></label>
+                <input value={form.nationality} onChange={e => set("nationality", e.target.value)} placeholder="Chilena" className={req(form.nationality)} />
+              </div>
+              <div className="col-span-2 sm:col-span-1">
+                <label className={labelCls}>Estado Civil <Obl /></label>
+                <select value={form.marital_status} onChange={e => set("marital_status", e.target.value)} className={req(form.marital_status)}>
+                  <option value="">Elegir…</option>
+                  {ESTADOS_CIVILES.map(e => <option key={e} value={e}>{e[0].toUpperCase() + e.slice(1)}</option>)}
+                </select>
+              </div>
+              <div className="col-span-2 sm:col-span-1">
+                <label className={labelCls}>Profesión u Oficio <Obl /></label>
+                <input value={form.profession} onChange={e => set("profession", e.target.value)} placeholder="Ej: Ingeniero comercial" className={req(form.profession)} />
               </div>
               <div className="col-span-2">
-                <label className={labelCls}>Correo Electrónico *</label>
-                <input type="email" value={form.email} onChange={e => set("email", e.target.value)} placeholder="ejemplo@correo.com" className={inputCls} />
+                <label className={labelCls}>Correo Electrónico <Obl /></label>
+                <input type="email" value={form.email} onChange={e => set("email", e.target.value)} placeholder="ejemplo@correo.com" className={req(form.email)} />
+                <p className="text-[10px] text-slate-400 mt-1">A este correo le llega el enlace para firmar la promesa.</p>
               </div>
+            </div>
+
+            <h3 className="text-[11px] font-bold text-[#64748B] uppercase tracking-wider flex items-center gap-2 pt-4 border-t border-[#E2E8F0]"><MapPin className="w-3 h-3"/> Domicilio</h3>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="col-span-2 sm:col-span-1">
+                <label className={labelCls}>Calle <Obl /></label>
+                <input value={form.address_street} onChange={e => set("address_street", e.target.value)} placeholder="Av. Principal" className={req(form.address_street)} />
+              </div>
+              <div className="col-span-2 sm:col-span-1">
+                <label className={labelCls}>Número / Depto <Obl /></label>
+                <input value={form.address_number} onChange={e => set("address_number", e.target.value)} placeholder="123, depto 45" className={req(form.address_number)} />
+              </div>
+              <div className="col-span-2 sm:col-span-1">
+                <label className={labelCls}>Comuna <Obl /></label>
+                <input value={form.address_commune} onChange={e => set("address_commune", e.target.value)} placeholder="Santiago" className={req(form.address_commune)} />
+              </div>
+              <div className="col-span-2 sm:col-span-1">
+                <label className={labelCls}>Región <Obl /></label>
+                <input value={form.address_region} onChange={e => set("address_region", e.target.value)} placeholder="Metropolitana" className={req(form.address_region)} />
+              </div>
+            </div>
+
+            <h3 className="text-[11px] font-bold text-[#64748B] uppercase tracking-wider flex items-center gap-2 pt-4 border-t border-[#E2E8F0]"><Briefcase className="w-3 h-3"/> Opcional</h3>
+            <div className="grid grid-cols-2 gap-4">
               <div className="col-span-2 sm:col-span-1">
                 <label className={labelCls}>Teléfono</label>
                 <input value={form.phone} onChange={e => set("phone", e.target.value)} placeholder="+569..." className={inputCls} />
+                <p className="text-[10px] text-slate-400 mt-1">Sin teléfono no le llegan avisos por WhatsApp.</p>
               </div>
               <div className="col-span-2 sm:col-span-1">
-                <label className={labelCls}>RUT</label>
-                <input value={form.rut} onChange={e => set("rut", e.target.value)} placeholder="12.345.678-9" className={inputCls} />
-              </div>
-            </div>
-
-            <h3 className="text-[11px] font-bold text-[#64748B] uppercase tracking-wider flex items-center gap-2 pt-4 border-t border-[#E2E8F0]"><Briefcase className="w-3 h-3"/> Detalles Adicionales</h3>
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className={labelCls}>Estado Civil</label>
-                <input value={form.marital_status} onChange={e => set("marital_status", e.target.value)} placeholder="Soltero/a, Casado/a..." className={inputCls} />
-              </div>
-              <div>
-                <label className={labelCls}>Profesión/Oficio</label>
-                <input value={form.profession} onChange={e => set("profession", e.target.value)} placeholder="Ingeniero..." className={inputCls} />
-              </div>
-              <div className="col-span-2">
-                <label className={labelCls}>Nacionalidad</label>
-                <input value={form.nationality} onChange={e => set("nationality", e.target.value)} placeholder="Chilena" className={inputCls} />
-              </div>
-              <div className="col-span-2">
                 <label className={labelCls}>Asesor Comercial</label>
                 <input value={form.advisor} onChange={e => set("advisor", e.target.value)} placeholder="Ej: Marcela E." className={inputCls} />
-              </div>
-            </div>
-
-            <h3 className="text-[11px] font-bold text-[#64748B] uppercase tracking-wider flex items-center gap-2 pt-4 border-t border-[#E2E8F0]"><MapPin className="w-3 h-3"/> Dirección</h3>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="col-span-2 sm:col-span-1">
-                <label className={labelCls}>Calle</label>
-                <input value={form.address_street} onChange={e => set("address_street", e.target.value)} placeholder="Av. Principal" className={inputCls} />
-              </div>
-              <div className="col-span-2 sm:col-span-1">
-                <label className={labelCls}>Número/Depto</label>
-                <input value={form.address_number} onChange={e => set("address_number", e.target.value)} placeholder="123" className={inputCls} />
-              </div>
-              <div className="col-span-2 sm:col-span-1">
-                <label className={labelCls}>Comuna</label>
-                <input value={form.address_commune} onChange={e => set("address_commune", e.target.value)} placeholder="Santiago" className={inputCls} />
-              </div>
-              <div className="col-span-2 sm:col-span-1">
-                <label className={labelCls}>Región</label>
-                <input value={form.address_region} onChange={e => set("address_region", e.target.value)} placeholder="RM" className={inputCls} />
               </div>
             </div>
           </div>
 
           {/* Right Column: Financial Data */}
           <div className="space-y-6">
-            <h3 className="text-[11px] font-bold text-[#64748B] uppercase tracking-wider flex items-center gap-2"><FileText className="w-3 h-3"/> Datos Financieros y Cuotas</h3>
-            
+            <h3 className="text-[11px] font-bold text-[#64748B] uppercase tracking-wider flex items-center gap-2"><FileText className="w-3 h-3"/> Precio y Plan de Pago</h3>
+
             <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-4">
               <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className={labelCls}>Valor PIE Pagado</label>
-                  <input type="number" value={form.pie} onChange={e => set("pie", e.target.value)} className={inputCls} />
+                <div className="col-span-2">
+                  <label className={labelCls}>Valor Total del Lote <Obl /></label>
+                  {precioDelLote ? (
+                    <div className="px-3 py-2 rounded-lg bg-white border border-[#E2E8F0] text-sm font-bold text-slate-700">
+                      {clp(precioDelLote)} <span className="text-[10px] font-semibold text-slate-400">(viene del lote)</span>
+                    </div>
+                  ) : (
+                    <input type="number" value={form.price_total_clp || ""} onChange={e => set("price_total_clp", e.target.value)} placeholder="Ej: 38490000" className={req(Number(form.price_total_clp))} />
+                  )}
                 </div>
                 <div>
-                  <label className={labelCls}>Reserva Pagada</label>
-                  <input type="number" value={form.reservation_price} onChange={e => set("reservation_price", e.target.value)} className={inputCls} />
-                </div>
-                <div>
-                  <label className={labelCls}>Total Cuotas Pactadas</label>
+                  <label className={labelCls}>Total Cuotas Pactadas <Obl /></label>
                   <input type="number" value={form.cuotas} onChange={e => set("cuotas", e.target.value)} className={inputCls} />
                 </div>
                 <div>
-                  <label className={labelCls}>Cuotas Ya Pagadas</label>
-                  <input type="number" value={form.installments_paid} onChange={e => set("installments_paid", e.target.value)} className={inputCls} />
+                  <label className={labelCls}>Valor Cuota <Obl /></label>
+                  <input type="number" value={form.valor_cuota} onChange={e => set("valor_cuota", e.target.value)} className={Number(form.cuotas) > 0 ? req(Number(form.valor_cuota)) : inputCls} />
                 </div>
                 <div>
-                  <label className={labelCls}>Valor Cuota</label>
-                  <input type="number" value={form.valor_cuota} onChange={e => set("valor_cuota", e.target.value)} className={inputCls} />
+                  <label className={labelCls}>Fecha 1ra Cuota <Obl /></label>
+                  <input type="date" value={form.installment_start_date} onChange={e => set("installment_start_date", e.target.value)} className={Number(form.cuotas) > 0 ? req(form.installment_start_date) : inputCls} />
                 </div>
                 <div>
                   <label className={labelCls}>Valor Última Cuota</label>
                   <input type="number" value={form.last_installment_value} onChange={e => set("last_installment_value", e.target.value)} className={inputCls} />
                 </div>
-                <div className="col-span-2">
-                  <label className={labelCls}>Fecha Inicio 1ra Cuota</label>
-                  <input type="date" value={form.installment_start_date} onChange={e => set("installment_start_date", e.target.value)} className={inputCls} />
+                <div>
+                  <label className={labelCls}>Reserva Pagada <Obl /></label>
+                  <input type="number" value={form.reservation_price} onChange={e => set("reservation_price", e.target.value)} className={inputCls} />
+                </div>
+                <div>
+                  <label className={labelCls}>Valor PIE Pagado</label>
+                  <input type="number" value={form.pie} onChange={e => set("pie", e.target.value)} className={inputCls} />
                 </div>
               </div>
+              {pieCalculado !== null && (
+                <p className={`text-[10px] font-semibold ${pieCalculado < 0 || pieNoCalza ? "text-amber-700" : "text-slate-500"}`}>
+                  Según el plan, el pie es {clp(pieCalculado)} (con la reserva incluida
+                  {numeros.reservation_price > 0 && `; sin ella, ${clp(pieCalculado - numeros.reservation_price)}`}).
+                  {pieNoCalza && " El pie anotado no calza con eso: revísalo."}
+                </p>
+              )}
             </div>
 
-            <h3 className="text-[11px] font-bold text-[#64748B] uppercase tracking-wider flex items-center gap-2 pt-4 border-t border-[#E2E8F0]"><Hash className="w-3 h-3"/> Configuración de Mora</h3>
-            <div className="grid grid-cols-3 gap-4">
+            <h3 className="text-[11px] font-bold text-[#64748B] uppercase tracking-wider flex items-center gap-2 pt-4 border-t border-[#E2E8F0]"><Hash className="w-3 h-3"/> Opcional: Pagos Previos y Mora</h3>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+              <div>
+                <label className={labelCls}>Cuotas Ya Pagadas</label>
+                <input type="number" value={form.installments_paid} onChange={e => set("installments_paid", e.target.value)} className={inputCls} />
+              </div>
               <div>
                 <label className={labelCls}>Día de Vencimiento</label>
                 <input type="number" value={form.due_day} onChange={e => set("due_day", e.target.value)} className={inputCls} />
@@ -237,10 +304,24 @@ export default function AssignOwnerModal({ lot, projectSlug, onClose, onSuccess 
                 value={form.observation}
                 onChange={e => set("observation", e.target.value)}
                 placeholder="Condiciones especiales, al contado, etc."
-                className="w-full bg-white border border-[#E2E8F0] rounded-lg px-3 py-2 text-sm text-[#191c1e] focus:border-brand-600 focus:ring-2 focus:ring-brand-600/10 focus:outline-none transition-all font-medium min-h-[100px] resize-none placeholder:text-[#64748B]/40"
+                className="w-full bg-white border border-[#E2E8F0] rounded-lg px-3 py-2 text-sm text-[#191c1e] focus:border-brand-600 focus:ring-2 focus:ring-brand-600/10 focus:outline-none transition-all font-medium min-h-[80px] resize-none placeholder:text-[#64748B]/40"
               />
             </div>
           </div>
+        </div>
+
+        {/* Estado del contrato */}
+        <div className="px-8 pb-4">
+          {faltan.length === 0 ? (
+            <div className="flex items-center gap-2 bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold px-4 py-3 rounded-lg">
+              <CheckCircle2 className="w-4 h-4" /> Datos completos: la promesa de este cliente sale lista desde su ficha.
+            </div>
+          ) : (
+            <div className="flex items-start gap-2 bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold px-4 py-3 rounded-lg">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>Faltan para el contrato: {faltan.join(", ")}.</span>
+            </div>
+          )}
         </div>
 
         {/* Error */}

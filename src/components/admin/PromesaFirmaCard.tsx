@@ -305,7 +305,7 @@ export default function PromesaFirmaCard({
                 accion(`can-${ultima.id}`, () => cancelarPromesa(ultima.id), "Promesa cancelada");
               }}
               onReenviar={(firmanteId) => accion(`re-${firmanteId}`, () => reenviarAvisoPromesa(ultima.id, firmanteId), "Aviso reenviado")}
-              onSimular={(paso) => accion(`sim-${ultima.id}`, () => simularPasoPromesa(ultima.id, paso), paso === "firmar" ? "Firma simulada" : "Vuelta del notario simulada")}
+              onSimular={(paso) => accion(`sim-${ultima.id}`, () => simularPasoPromesa(ultima.id, paso), paso === "firmar" ? "Firmas simuladas: pasa a la notaría" : "Vuelta del notario simulada")}
               onVerPdf={(tipo) => verPdf(ultima, tipo)}
             />
           )}
@@ -442,7 +442,7 @@ function EnvioFila({
         )}
         {enPruebas && e.estado === "EN_FIRMA" && (
           <button onClick={() => onSimular("firmar")} disabled={ocupado !== null} className={`${btn} border-amber-200 text-amber-800`}>
-            <FlaskConical className="w-3 h-3" /> Simular firma
+            <FlaskConical className="w-3 h-3" /> Simular que todos firmaron
           </button>
         )}
         {enPruebas && e.estado === "EN_NOTARIA" && (

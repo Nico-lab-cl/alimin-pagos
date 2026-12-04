@@ -34,6 +34,7 @@ import { construirDocumentosCliente } from "@/lib/documentosCliente";
 import { detectarFichasFantasma } from "@/lib/fichasDuplicadas";
 import { computePostventaData } from "@/lib/postventaData";
 import { usuariosCoTitulares, faltaMigracionCoTitulares } from "@/lib/coTitulares";
+import { faltantesParaContrato, rutConPuntos } from "@/lib/clienteContrato";
 
 const CACHE_TTL = 300; // 5 minutes
 
@@ -4279,6 +4280,8 @@ export async function assignLotOwner(data: {
   profession?: string;
   nationality?: string;
   // Financial
+  /** Solo se usa si el lote aun no tiene valor total: el del lote no se pisa. */
+  price_total_clp?: number;
   pie: number;
   pie_status?: string;
   reservation_price?: number;
@@ -4307,6 +4310,18 @@ export async function assignLotOwner(data: {
 
     const lot = await prisma.lot.findUnique({ where: { id: data.lotId } });
     if (!lot) return { error: "Lote no encontrado" };
+    if (lot.project_id !== project.id) return { error: "El lote no es de este proyecto" };
+    if (adminUser.allowedProjects && !adminUser.allowedProjects.includes(project.slug)) {
+      return { error: "No tienes acceso a este proyecto" };
+    }
+
+    // Todo cliente nuevo queda con lo que pide su promesa de compraventa.
+    const precioDelLote = lot.price_total_clp && lot.price_total_clp > 0 ? lot.price_total_clp : null;
+    const faltan = faltantesParaContrato({ ...data, price_total_clp: precioDelLote ?? data.price_total_clp });
+    if (faltan.length > 0) {
+      return { error: `Faltan datos para el contrato: ${faltan.join(", ")}.` };
+    }
+    const rutNormalizado = rutConPuntos(data.rut || "") || data.rut || null;
 
     // Check if lot already has an active reservation
     const existingReservation = await prisma.reservation.findFirst({
@@ -4347,7 +4362,7 @@ export async function assignLotOwner(data: {
         last_name: data.lastName || null,
         email: sanitizedEmail,
         phone: data.phone,
-        rut: data.rut || null,
+        rut: rutNormalizado,
         status: "active",
         pie: data.pie,
         pie_status: data.pie_status || "APPROVED",
@@ -4378,6 +4393,7 @@ export async function assignLotOwner(data: {
         where: { id: lot.id },
         data: {
           status: "sold",
+          ...(!precioDelLote && data.price_total_clp ? { price_total_clp: Math.round(Number(data.price_total_clp)) } : {}),
           ...(data.cuotas !== undefined && { cuotas: data.cuotas }),
           ...(data.valor_cuota !== undefined && { valor_cuota: data.valor_cuota }),
           ...(data.last_installment_value !== undefined && { last_installment_amount: data.last_installment_value }),

@@ -373,7 +373,12 @@ export async function simularPasoPromesa(promesaId: string, paso: "firmar" | "no
   if (p.entorno !== "pruebas" || !esAmbienteDePruebas()) return { error: "Solo disponible en el ambiente de pruebas." };
   if (!p.ftd_document_id) return { error: "Este envío no alcanzó a llegar a FirmaTuDocu." };
   try {
-    const doc = paso === "firmar" ? await simularFirma(p.ftd_document_id) : await simularNotaria(p.ftd_document_id);
+    // "Firmar" firma de una vez por todas las partes que faltan (el sandbox
+    // firma de a una, en orden). Tope de 10: es el maximo de firmantes.
+    let doc = paso === "firmar" ? await simularFirma(p.ftd_document_id) : await simularNotaria(p.ftd_document_id);
+    for (let i = 0; paso === "firmar" && doc.estado === "EN_FIRMA" && i < 10; i++) {
+      doc = await simularFirma(p.ftd_document_id);
+    }
     const actual = await sincronizarPromesa(p, doc);
     return { success: true, promesa: vistaPromesa(actual) };
   } catch (e) {

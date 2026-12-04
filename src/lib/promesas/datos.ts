@@ -212,20 +212,4 @@ export function pesos(n: number): string {
   return `$${Math.round(n).toLocaleString("es-CL")}`;
 }
 
-/** Normaliza un RUT a "12.345.678-9". Devuelve null si el digito verificador no calza. */
-export function rutConPuntos(rut: string): string | null {
-  const s = rut.replace(/[^0-9kK]/g, "").toUpperCase();
-  if (s.length < 2) return null;
-  const cuerpo = s.slice(0, -1);
-  const dv = s.slice(-1);
-  let suma = 0;
-  let mult = 2;
-  for (let i = cuerpo.length - 1; i >= 0; i--) {
-    suma += Number(cuerpo[i]) * mult;
-    mult = mult === 7 ? 2 : mult + 1;
-  }
-  const r = 11 - (suma % 11);
-  const esperado = r === 11 ? "0" : r === 10 ? "K" : String(r);
-  if (esperado !== dv) return null;
-  return `${Number(cuerpo).toLocaleString("es-CL")}-${dv}`;
-}
+export { rutConPuntos } from "@/lib/clienteContrato";
