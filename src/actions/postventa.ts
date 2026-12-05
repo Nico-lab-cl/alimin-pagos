@@ -35,6 +35,7 @@ import { detectarFichasFantasma } from "@/lib/fichasDuplicadas";
 import { computePostventaData } from "@/lib/postventaData";
 import { usuariosCoTitulares, faltaMigracionCoTitulares } from "@/lib/coTitulares";
 import { faltantesParaContrato, rutConPuntos } from "@/lib/clienteContrato";
+import { esClienteDePrueba } from "@/lib/clientesPrueba";
 
 const CACHE_TTL = 300; // 5 minutes
 
@@ -3239,14 +3240,14 @@ export async function activateClientProfile(reservationId: string) {
   try {
     const reservation = await prisma.reservation.findUnique({
       where: { id: reservationId },
-      include: { user: true, project: true }
+      include: { user: true, project: true, lot: { select: { number: true } } }
     });
 
     if (!reservation) {
       return { error: "Reserva no encontrada" };
     }
 
-    const isTestClient = reservation.name.toLowerCase().includes("nicolas cabrera") || reservation.user.email.toLowerCase().includes("nicolas");
+    const isTestClient = esClienteDePrueba(`${reservation.name} ${reservation.last_name || ""}`, reservation.lot?.number);
     if (reservation.user.portal_active && !isTestClient) {
       return { error: "El cliente ya ha sido activado" };
     }

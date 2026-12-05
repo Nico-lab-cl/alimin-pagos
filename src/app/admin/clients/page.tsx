@@ -13,6 +13,7 @@ import { toast } from "sonner";
 
 import { useSearch } from "@/context/SearchContext";
 import ClientDetailView from "@/components/admin/ClientDetailView";
+import { esClienteDePrueba } from "@/lib/clientesPrueba";
 
 export default function ClientsPage() {
   const { search, setSearch, selectedClientId, setSelectedClientId, selectedClientProject, setSelectedClientProject } = useSearch();
@@ -311,7 +312,7 @@ export default function ClientsPage() {
   };
 
   const rawClients = data?.data || [];
-  const isTest = (c: any) => c.clientName?.toLowerCase().includes("nicolas cabrera") || c.clientEmail?.toLowerCase().includes("nicolas");
+  const isTest = (c: any) => esClienteDePrueba(c.clientName, c.lotNumber);
   const nonTestClients = rawClients.filter((c: any) => !isTest(c));
   // Las fichas fantasma del puente Lomas (lib/fichasDuplicadas.ts) son la copia
   // atrasada de un cliente que ya esta en el portal: se siguen viendo en "Todos
@@ -490,7 +491,9 @@ export default function ClientsPage() {
           </select>
 
           {/* Stage select */}
-          {(selectedProject?.toLowerCase().includes("libertad") || selectedProject?.toLowerCase().includes("alegria")) && (
+          {/* En los proyectos sin etapas se muestra igual si hay clientes de
+              prueba: sin el, una ficha de prueba no se puede abrir desde ningun lado. */}
+          {(selectedProject?.toLowerCase().includes("libertad") || selectedProject?.toLowerCase().includes("alegria") || testClients.length > 0) && (
             <select
               value={selectedStage}
               onChange={(e) => setSelectedStage(e.target.value)}

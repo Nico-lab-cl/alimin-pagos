@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { useSearch } from "@/context/SearchContext";
 import CreateLotModal from "@/components/admin/CreateLotModal";
 import AssignOwnerModal from "@/components/admin/AssignOwnerModal";
+import { esClienteDePrueba } from "@/lib/clientesPrueba";
 
 export default function AdminLotsPage() {
   const { search, setSearch } = useSearch();
@@ -32,8 +33,7 @@ export default function AdminLotsPage() {
   const [assignOwnerLot, setAssignOwnerLot] = useState<any>(null);
 
   const isTestLot = (l: any) => {
-    return l.assignedClient?.toLowerCase().includes("nicolas cabrera") ||
-           l.assignedClient?.toLowerCase().includes("nicolas");
+    return esClienteDePrueba(l.assignedClient, l.number);
   };
 
   const fetchLots = async () => {

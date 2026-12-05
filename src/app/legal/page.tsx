@@ -24,6 +24,7 @@ import {
   Eye,
   FolderOpen
 } from "lucide-react";
+import { esClienteDePrueba } from "@/lib/clientesPrueba";
 
 export default function LegalDashboardPage() {
   const { data: session } = useSession();
@@ -135,9 +136,7 @@ export default function LegalDashboardPage() {
 
         // Filter: only real clients in LATE status or with penaltyAmount > 0 (excluding test accounts)
         const morosos = combined.filter((c: any) => {
-          const isTest = c.clientName?.toLowerCase().includes("nicolas cabrera") || 
-                         c.clientEmail?.toLowerCase().includes("nicolas") ||
-                         c.clientName?.toLowerCase().includes("prueba");
+          const isTest = esClienteDePrueba(c.clientName, c.lotNumber);
           return (c.status === "LATE" || c.penaltyAmount > 0) && !isTest;
         });
         

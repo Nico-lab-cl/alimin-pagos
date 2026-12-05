@@ -20,6 +20,7 @@ import { uploadDocument, deleteDocument, getReservationDocuments } from "@/actio
 import PreviewModal from "@/components/shared/PreviewModal";
 import ClientPOVModal from "@/components/admin/ClientPOVModal";
 import { Loader2 } from "lucide-react";
+import { esClienteDePrueba } from "@/lib/clientesPrueba";
 
 export default function ClientDetailModal({ selectedClient, onClose, onUpdate, projectSlug, isReadOnly = false }: any) {
   const [activeTab, setActiveTab] = useState("PROFILE");
@@ -475,7 +476,7 @@ export default function ClientDetailModal({ selectedClient, onClose, onUpdate, p
               </button>
             )}
 
-            {!isReadOnly && (!selectedClient.portal_active || selectedClient.clientName?.toLowerCase().includes("nicolas cabrera") || selectedClient.clientEmail?.toLowerCase().includes("nicolas")) && (
+            {!isReadOnly && (!selectedClient.portal_active || esClienteDePrueba(selectedClient.clientName, selectedClient.lotNumber)) && (
               <button
                 onClick={async () => {
                   if (!confirm("¿Seguro que deseas activar este cliente y enviar sus credenciales?")) return;
