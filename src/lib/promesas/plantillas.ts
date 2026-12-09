@@ -26,7 +26,9 @@ export interface Tramo {
 export type Bloque =
   | { tipo: "titulo"; texto: string }
   | { tipo: "parrafo"; tramos: Tramo[] }
-  | { tipo: "firmas"; firmas: { nombre: string; rut: string; rol: string }[] };
+  | { tipo: "firmas"; firmas: { nombre: string; rut: string; rol: string }[] }
+  /** Tabla simple: la primera fila es el encabezado. */
+  | { tipo: "tabla"; filas: string[][]; anchos?: number[] };
 
 export interface Vendedora {
   /** Razon social como aparece en la promesa. */
@@ -53,9 +55,9 @@ export interface Plantilla {
   armar: (d: DatosPromesa, v: Vendedora) => Bloque[];
 }
 
-const SIN_DATO = "[sin dato]";
+export const SIN_DATO = "[sin dato]";
 
-function v(x: string | null | undefined): string {
+export function v(x: string | null | undefined): string {
   return x && x.trim() ? x.trim() : SIN_DATO;
 }
 
@@ -73,12 +75,28 @@ function listaNombres(cs: ParteCompradora[]): string {
   return n.length <= 1 ? n.join("") : `${n.slice(0, -1).join(", ")} y ${n[n.length - 1]}`;
 }
 
-const p = (...tramos: (Tramo | string)[]): Bloque => ({
+export const p = (...tramos: (Tramo | string)[]): Bloque => ({
   tipo: "parrafo",
   tramos: tramos.map((t) => (typeof t === "string" ? { t } : t)),
 });
-const b = (t: string): Tramo => ({ t, b: true });
+export const b = (t: string): Tramo => ({ t, b: true });
 const bu = (t: string): Tramo => ({ t, b: true, u: true });
+
+/** La tabla de cuotas de la ficha, como en los contratos (Año / Cuotas N° / Monto). */
+export function tablaCuotasBloque(d: DatosPromesa): Bloque {
+  return {
+    tipo: "tabla",
+    anchos: [1, 2, 3],
+    filas: [
+      ["Año", "Cuotas N°", "Monto de cada cuota"],
+      ...d.tablaCuotas.map((f) => [
+        String(f.anio),
+        f.esUltima ? `${f.desde} (última)` : f.desde === f.hasta ? String(f.desde) : `${f.desde} a ${f.hasta}`,
+        f.esUltima ? `${pesos(f.monto)} (última cuota, cierra el saldo)` : pesos(f.monto),
+      ]),
+    ],
+  };
+}
 
 // ------------------------------------------------------------ Arena y Sol
 
@@ -114,6 +132,8 @@ function armarArenaYSol(d: DatosPromesa, ven: Vendedora): Bloque[] {
 
   const cuotasTexto = !hayCuotas
     ? null
+    : d.hayTramos
+      ? `en ${d.cuotas} cuotas mensuales y sucesivas, cuyos montos se indican en la tabla siguiente`
     : d.cuotas === 1
       ? `en una cuota de ${pesos(d.ultimaCuota)}`
       : d.ultimaCuota === d.valorCuota
@@ -224,6 +244,7 @@ function armarArenaYSol(d: DatosPromesa, ven: Vendedora): Bloque[] {
         b(d.primeraCuota ? fechaLarga(d.primeraCuota) : SIN_DATO),
         ", todas con anterioridad a la firma del contrato de compraventa.",
       ),
+      ...(d.hayTramos ? [tablaCuotasBloque(d)] : []),
       p(
         b("3. Anticipo de pagos"),
         ".- La parte promitente compradora podrá anticipar pagos, en cualquier tiempo, a cuenta del saldo de precio " +

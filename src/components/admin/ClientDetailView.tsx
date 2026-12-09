@@ -41,6 +41,8 @@ export default function ClientDetailView({ selectedClient, onBack, onUpdate, pro
   // clientes para algo que casi nunca se mira.
   const [docsCliente, setDocsCliente] = useState<any>(null);
   const [cargandoDocsCliente, setCargandoDocsCliente] = useState(false);
+  // Sube cuando cambia el contrato de reserva: la promesa puede haber salido sola.
+  const [versionFirmas, setVersionFirmas] = useState(0);
 
   useEffect(() => {
     if (activeTab !== "DOCS" || docsCliente || cargandoDocsCliente) return;
@@ -1956,7 +1958,20 @@ export default function ClientDetailView({ selectedClient, onBack, onUpdate, pro
 
       {activeTab === "DOCS" && (
         <div className="space-y-6">
-          <PromesaFirmaCard reservationId={selectedClient.id} onCambio={() => recargarDocsCliente()} />
+          <PromesaFirmaCard
+            tipo="reserva"
+            reservationId={selectedClient.id}
+            onCambio={() => {
+              setVersionFirmas((v) => v + 1);
+              recargarDocsCliente();
+            }}
+          />
+          <PromesaFirmaCard
+            key={`promesa-${selectedClient.id}-${versionFirmas}`}
+            tipo="promesa"
+            reservationId={selectedClient.id}
+            onCambio={() => recargarDocsCliente()}
+          />
 
           {/* Arriba, exactamente lo que ve el cliente en su portal: mismas dos
               pestanas, mismas columnas. Antes esta seccion vivia dentro de Datos

@@ -13,11 +13,43 @@ import {
 } from "@/actions/promesas";
 
 /**
- * Promesa de compraventa con firma electronica (FirmaTuDocu), en la pestaña
- * Documentos de la ficha. Postventa la revisa en PDF y la envia; firman los
- * compradores y al final la inmobiliaria, pasa por el notario y el PDF final
- * queda en los documentos del cliente.
+ * Contrato de reserva o promesa de compraventa con firma electronica
+ * (FirmaTuDocu), en la pestaña Documentos de la ficha. Postventa lo revisa en
+ * PDF y lo envia; firman los compradores y al final la inmobiliaria, pasa por
+ * el notario y el PDF final queda en los documentos del cliente.
+ *
+ * Orden: primero la reserva. La promesa sale sola cuando la reserva queda
+ * firmada por todos; el boton queda para enviarla a mano si no salio.
  */
+
+type Tipo = "reserva" | "promesa";
+const TEXTOS: Record<Tipo, {
+  titulo: string; bajada: string; preparar: string; enviada: string; cancelar: string; cancelada: string;
+  guardada: string; notariada: string; firmadaPorTodos: string;
+}> = {
+  reserva: {
+    titulo: "Contrato de reserva con firma electrónica",
+    bajada: "Lo primero que firma el cliente al pagar la reserva. Al firmarlo todos, sale la promesa.",
+    preparar: "Preparar contrato de reserva",
+    enviada: "Contrato de reserva enviado a firma",
+    cancelar: "¿Cancelar este contrato de reserva? Los enlaces de firma dejan de servir. El envío se factura igual.",
+    cancelada: "Contrato de reserva cancelado",
+    guardada: "Guardado en los documentos del cliente",
+    notariada: "Notariado",
+    firmadaPorTodos: "Firmado por todos el",
+  },
+  promesa: {
+    titulo: "Promesa con firma electrónica",
+    bajada: "Sale sola cuando el cliente firma su contrato de reserva. Firman los compradores y al final la inmobiliaria; después notario.",
+    preparar: "Preparar promesa",
+    enviada: "Promesa enviada a firma",
+    cancelar: "¿Cancelar esta promesa? Los enlaces de firma dejan de servir. El envío se factura igual.",
+    cancelada: "Promesa cancelada",
+    guardada: "Guardada en los documentos del cliente",
+    notariada: "Notariada",
+    firmadaPorTodos: "Firmada por todos el",
+  },
+};
 
 type Envio = NonNullable<Awaited<ReturnType<typeof obtenerPromesasDeLaFicha>>["envios"]>[number];
 type Previa = {
@@ -57,10 +89,13 @@ function blobUrl(base64: string) {
 export default function PromesaFirmaCard({
   reservationId,
   onCambio,
+  tipo = "promesa",
 }: {
   reservationId: string;
   onCambio?: () => void;
+  tipo?: Tipo;
 }) {
+  const tx = TEXTOS[tipo];
   const [cargando, setCargando] = useState(true);
   const [info, setInfo] = useState<Awaited<ReturnType<typeof obtenerPromesasDeLaFicha>> | null>(null);
   const [previa, setPrevia] = useState<Previa | null>(null);
@@ -71,10 +106,10 @@ export default function PromesaFirmaCard({
   const enviandoRef = useRef(false);
 
   const cargar = useCallback(async () => {
-    const r = await obtenerPromesasDeLaFicha(reservationId);
+    const r = await obtenerPromesasDeLaFicha(reservationId, tipo);
     setInfo(r);
     setCargando(false);
-  }, [reservationId]);
+  }, [reservationId, tipo]);
 
   useEffect(() => {
     setCargando(true);
@@ -95,7 +130,7 @@ export default function PromesaFirmaCard({
   const preparar = async () => {
     setOcupado("previa");
     try {
-      const r = await previsualizarPromesa(reservationId);
+      const r = await previsualizarPromesa(reservationId, tipo);
       if ("error" in r && r.error) { toast.error(r.error); return; }
       setPrevia(r as Previa);
       setConfirmando(false);
@@ -111,9 +146,9 @@ export default function PromesaFirmaCard({
     enviandoRef.current = true;
     setOcupado("enviar");
     try {
-      const r = await enviarPromesaAFirma(reservationId);
+      const r = await enviarPromesaAFirma(reservationId, tipo);
       if ("error" in r && r.error) { toast.error(r.error, { duration: 9000 }); await cargar(); return; }
-      toast.success(`Promesa enviada a firma${"codigo" in r && r.codigo ? ` (${r.codigo})` : ""}`, {
+      toast.success(`${tx.enviada}${"codigo" in r && r.codigo ? ` (${r.codigo})` : ""}`, {
         description: "enPruebas" in r && r.enPruebas
           ? "Ambiente de pruebas: el correo de firma le llega al cliente de la ficha; después, a la inmobiliaria."
           : "FirmaTuDocu le avisa a cada firmante por correo y WhatsApp.",
@@ -165,6 +200,8 @@ export default function PromesaFirmaCard({
   const configurado = info && "configurado" in info ? info.configurado : false;
   const entorno = info && "entorno" in info ? info.entorno : null;
   const errorCarga = info && "error" in info ? info.error : null;
+  // Solo para la promesa: false = la reserva todavia no esta firmada por todos.
+  const esperaReserva = tipo === "promesa" && info && "reservaFirmada" in info && info.reservaFirmada === false;
   const activa = envios.find((e) => e.entorno === entorno && BLOQUEAN.includes(e.estado));
   const [ultima, ...anteriores] = envios;
 
@@ -174,10 +211,8 @@ export default function PromesaFirmaCard({
         <div className="flex items-center gap-3">
           <FileSignature className="w-4.5 h-4.5 text-slate-400" />
           <div>
-            <h3 className="text-sm font-bold text-slate-800 uppercase tracking-wider">Promesa con firma electrónica</h3>
-            <p className="text-[11px] text-slate-500 mt-0.5">
-              Firman los compradores y al final la inmobiliaria; después pasa por notario (FirmaTuDocu).
-            </p>
+            <h3 className="text-sm font-bold text-slate-800 uppercase tracking-wider">{tx.titulo}</h3>
+            <p className="text-[11px] text-slate-500 mt-0.5">{tx.bajada}</p>
           </div>
         </div>
         {entorno === "pruebas" && (
@@ -207,6 +242,14 @@ export default function PromesaFirmaCard({
             </p>
           )}
 
+          {esperaReserva && !activa && (
+            <p className="text-[11px] font-semibold text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 flex items-center gap-2">
+              <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              Primero el cliente firma su contrato de reserva (tarjeta de arriba). Cuando todos lo firmen, la promesa
+              sale sola; puedes prepararla para revisarla, pero no enviarla todavía.
+            </p>
+          )}
+
           {!activa && !previa && (
             <button
               onClick={preparar}
@@ -214,7 +257,7 @@ export default function PromesaFirmaCard({
               className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 disabled:opacity-60 text-white text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer"
             >
               {ocupado === "previa" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Eye className="w-3.5 h-3.5" />}
-              Preparar promesa
+              {tx.preparar}
             </button>
           )}
 
@@ -265,7 +308,7 @@ export default function PromesaFirmaCard({
                 {!confirmando ? (
                   <button
                     onClick={() => setConfirmando(true)}
-                    disabled={previa.faltantes.length > 0 || ocupado !== null}
+                    disabled={previa.faltantes.length > 0 || ocupado !== null || !!esperaReserva}
                     className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white text-[10px] font-bold uppercase tracking-wider cursor-pointer"
                   >
                     <Send className="w-3 h-3" /> Enviar a firma
@@ -301,11 +344,12 @@ export default function PromesaFirmaCard({
           {ultima && (
             <EnvioFila
               envio={ultima}
+              tx={tx}
               ocupado={ocupado}
               onActualizar={() => accion(`act-${ultima.id}`, () => actualizarPromesa(ultima.id), "Estado actualizado")}
               onCancelar={() => {
-                if (!window.confirm("¿Cancelar esta promesa? Los enlaces de firma dejan de servir. El envío se factura igual.")) return;
-                accion(`can-${ultima.id}`, () => cancelarPromesa(ultima.id), "Promesa cancelada");
+                if (!window.confirm(tx.cancelar)) return;
+                accion(`can-${ultima.id}`, () => cancelarPromesa(ultima.id), tx.cancelada);
               }}
               onReenviar={(firmanteId) => accion(`re-${firmanteId}`, () => reenviarAvisoPromesa(ultima.id, firmanteId), "Aviso reenviado")}
               onSimular={(paso) => accion(`sim-${ultima.id}`, () => simularPasoPromesa(ultima.id, paso), paso === "firmar" ? "Firmas simuladas: pasa a la notaría" : "Vuelta del notario simulada")}
@@ -351,9 +395,10 @@ export default function PromesaFirmaCard({
 }
 
 function EnvioFila({
-  envio: e, ocupado, onActualizar, onCancelar, onReenviar, onSimular, onVerPdf,
+  envio: e, tx, ocupado, onActualizar, onCancelar, onReenviar, onSimular, onVerPdf,
 }: {
   envio: Envio;
+  tx: (typeof TEXTOS)[Tipo];
   ocupado: string | null;
   onActualizar: () => void;
   onCancelar: () => void;
@@ -374,8 +419,8 @@ function EnvioFila({
             {e.codigo || "Sin código"} · enviada {fechaCorta(e.enviadoEn || e.creadoEn)}
             {e.enviadoPor ? ` por ${e.enviadoPor}` : ""}
           </p>
-          {e.notariadoEn && <p className="font-semibold text-emerald-700">Notariada el {fechaCorta(e.notariadoEn)}</p>}
-          {!e.notariadoEn && e.firmadoEn && <p className="font-semibold text-violet-700">Firmada por todos el {fechaCorta(e.firmadoEn)}</p>}
+          {e.notariadoEn && <p className="font-semibold text-emerald-700">{tx.notariada} el {fechaCorta(e.notariadoEn)}</p>}
+          {!e.notariadoEn && e.firmadoEn && <p className="font-semibold text-violet-700">{tx.firmadaPorTodos} {fechaCorta(e.firmadoEn)}</p>}
         </div>
         <span className={`px-2.5 py-1 rounded-full border text-[9px] font-bold uppercase tracking-widest shrink-0 ${est.cls}`}>
           {est.label}{enPruebas ? " · prueba" : ""}
@@ -460,7 +505,7 @@ function EnvioFila({
           </button>
         )}
         {e.documentoId && (
-          <span className="text-[10px] font-semibold text-emerald-700">Guardada en los documentos del cliente</span>
+          <span className="text-[10px] font-semibold text-emerald-700">{tx.guardada}</span>
         )}
       </div>
     </div>

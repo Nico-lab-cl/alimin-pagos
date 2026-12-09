@@ -41,11 +41,29 @@ const styles = StyleSheet.create({
   firmas: { marginTop: 28 },
   firma: { marginBottom: 22 },
   firmaNombre: { fontFamily: "Times-Bold" },
+  tabla: { marginBottom: 10, borderTopWidth: 0.75, borderLeftWidth: 0.75, borderColor: "#444444" },
+  tablaFila: { flexDirection: "row" },
+  tablaCelda: {
+    borderRightWidth: 0.75,
+    borderBottomWidth: 0.75,
+    borderColor: "#444444",
+    paddingVertical: 3,
+    paddingHorizontal: 5,
+    fontSize: 10.5,
+  },
 });
 
-export function PromesaPDF({ bloques, aviso }: { bloques: Bloque[]; aviso?: string | null }) {
+export function PromesaPDF({
+  bloques,
+  aviso,
+  titulo = "Promesa de compraventa",
+}: {
+  bloques: Bloque[];
+  aviso?: string | null;
+  titulo?: string;
+}) {
   return (
-    <Document title="Promesa de compraventa" author="Alimin" language="es">
+    <Document title={titulo} author="Alimin" language="es">
       <Page size="LETTER" style={styles.page}>
         {aviso ? (
           <Text style={styles.aviso} fixed>
@@ -72,6 +90,22 @@ export function PromesaPDF({ bloques, aviso }: { bloques: Bloque[]; aviso?: stri
                   </Text>
                 ))}
               </Text>
+            );
+          }
+          if (bl.tipo === "tabla") {
+            const anchos = bl.anchos ?? bl.filas[0].map(() => 1);
+            return (
+              <View key={i} style={styles.tabla} wrap={false}>
+                {bl.filas.map((fila, j) => (
+                  <View key={j} style={styles.tablaFila}>
+                    {fila.map((celda, k) => (
+                      <Text key={k} style={[styles.tablaCelda, { flex: anchos[k] ?? 1 }, j === 0 ? styles.bold : {}]}>
+                        {celda}
+                      </Text>
+                    ))}
+                  </View>
+                ))}
+              </View>
             );
           }
           return (

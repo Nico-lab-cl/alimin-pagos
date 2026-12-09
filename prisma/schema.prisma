@@ -606,6 +606,8 @@ model PromesaFirma {
   id               String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   reservation_id   String      @db.Uuid
   project_slug     String      @db.VarChar(100)
+  /// "promesa" o "reserva" (migracion 17): el contrato de reserva va primero.
+  tipo             String      @default("promesa") @db.VarChar(20)
   entorno          String      @db.VarChar(20)
   idempotency_key  String      @unique @db.VarChar(200)
   ftd_document_id  String?     @unique @db.VarChar(100)

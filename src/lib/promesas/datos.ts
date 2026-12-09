@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { getInstallmentDueDate, getChileToday } from "@/lib/financials";
+import { getInstallmentDueDate, getChileToday, getNominalInstallmentAmount } from "@/lib/financials";
 
 /**
  * Datos de una ficha listos para rellenar la promesa de compraventa.
@@ -42,8 +42,12 @@ export interface DatosPromesa {
   cuotas: number;
   valorCuota: number;
   ultimaCuota: number;
-  /** Suma de todas las cuotas. */
+  /** Suma de todas las cuotas (respeta los tramos de la ficha). */
   saldoEnCuotas: number;
+  /** true si la ficha tiene tramos: las cuotas no son todas iguales. */
+  hayTramos: boolean;
+  /** Las cuotas agrupadas por año y monto, como la tabla de los contratos. */
+  tablaCuotas: FilaCuotas[];
   diaVencimiento: number;
   primeraCuota: Date | null;
   multaDiaria: number | null;
@@ -56,6 +60,35 @@ export interface DatosPromesa {
     email: string | null;
   };
   fecha: Date;
+}
+
+export interface FilaCuotas {
+  /** Año del plazo (cuotas 1 a 12 = año 1). */
+  anio: number;
+  desde: number;
+  hasta: number;
+  monto: number;
+  esUltima: boolean;
+}
+
+/**
+ * Agrupa las cuotas como en la tabla de los contratos: por año y monto, con
+ * la última aparte ("56 (última)").
+ */
+export function tablaDeCuotas(montos: number[]): FilaCuotas[] {
+  const filas: FilaCuotas[] = [];
+  montos.forEach((monto, i) => {
+    const n = i + 1;
+    const anio = Math.ceil(n / 12);
+    const esUltima = n === montos.length && montos.length > 1;
+    const prev = filas[filas.length - 1];
+    if (prev && !esUltima && !prev.esUltima && prev.anio === anio && prev.monto === monto && prev.hasta === n - 1) {
+      prev.hasta = n;
+    } else {
+      filas.push({ anio, desde: n, hasta: n, monto, esUltima });
+    }
+  });
+  return filas;
 }
 
 export interface ResultadoDatos {
@@ -131,7 +164,18 @@ export async function datosPromesaDeLaFicha(reservationId: string): Promise<Resu
   const cuotas = lot.cuotas || 0;
   const valorCuota = lot.valor_cuota || 0;
   const ultimaCuota = cuotas > 0 ? r.last_installment_value || lot.last_installment_amount || valorCuota : 0;
-  const saldoEnCuotas = cuotas > 0 ? valorCuota * (cuotas - 1) + ultimaCuota : 0;
+  const tramos = r.installment_ranges
+    ? typeof r.installment_ranges === "string"
+      ? JSON.parse(r.installment_ranges)
+      : r.installment_ranges
+    : null;
+  const hayTramos = Array.isArray(tramos) && tramos.length > 0;
+  // Monto de cada cuota segun los tramos pactados (o el valor de cuota
+  // general); la ultima es la de la ficha.
+  const montosCuotas = Array.from({ length: cuotas }, (_, i) =>
+    i + 1 === cuotas ? ultimaCuota : getNominalInstallmentAmount(tramos, i + 1, valorCuota),
+  );
+  const saldoEnCuotas = montosCuotas.reduce((a, m) => a + m, 0);
   const reserva = r.reservation_price || lot.reservation_amount_clp || 0;
   const pieBruto = precioTotal - saldoEnCuotas;
   const pieNeto = pieBruto - reserva;
@@ -149,9 +193,6 @@ export async function datosPromesaDeLaFicha(reservationId: string): Promise<Resu
       `El pie anotado en la ficha ($${pieAnotado.toLocaleString("es-CL")}) no calza con total − cuotas ` +
         `($${pieBruto.toLocaleString("es-CL")}). La promesa usa el calculado.`,
     );
-  }
-  if (r.installment_ranges && Array.isArray(r.installment_ranges) && (r.installment_ranges as unknown[]).length) {
-    avisos.push("La ficha tiene tramos de cuotas con montos distintos; la promesa solo muestra el valor de cuota general.");
   }
 
   const diaVencimiento = r.due_day || r.project.due_day_of_month || 5;
@@ -177,6 +218,8 @@ export async function datosPromesaDeLaFicha(reservationId: string): Promise<Resu
       valorCuota,
       ultimaCuota,
       saldoEnCuotas,
+      hayTramos,
+      tablaCuotas: tablaDeCuotas(montosCuotas),
       diaVencimiento,
       primeraCuota,
       multaDiaria: r.daily_penalty ?? null,
