@@ -644,3 +644,38 @@ model FirmaTuDocuEvento {
   @@map("firmatudocu_eventos")
   @@schema("pagos")
 }
+
+/// Anexo de contrato enviado a firma desde /admin/anexos. No cuelga de una
+/// ficha: el documento llega redactado del abogado y el portal solo pone los
+/// firmantes. Ver prisma/migrations_manual/18_anexos_firma.sql.
+model AnexoFirma {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  titulo           String    @db.VarChar(200)
+  /// "pruebas" o "produccion", segun la clave con la que se envio.
+  entorno          String    @db.VarChar(20)
+  idempotency_key  String    @unique @db.VarChar(200)
+  ftd_document_id  String?   @unique @db.VarChar(100)
+  ftd_codigo       String?   @db.VarChar(50)
+  estado           String    @db.VarChar(20)
+  firmantes        Json?
+  url_verificacion String?   @db.VarChar(500)
+  archivo_nombre   String    @db.VarChar(255)
+  archivo_bytes    Int
+  archivo_sha256   String    @db.VarChar(64)
+  original         Bytes?
+  notariado        Bytes?
+  nota             String?
+  error            String?
+  enviado_por      String?   @db.VarChar(255)
+  enviado_en       DateTime? @db.Timestamptz(6)
+  firmado_en       DateTime? @db.Timestamptz(6)
+  notariado_en     DateTime? @db.Timestamptz(6)
+  cancelado_en     DateTime? @db.Timestamptz(6)
+  created_at       DateTime? @default(now()) @db.Timestamptz(6)
+  updated_at       DateTime? @default(now()) @updatedAt @db.Timestamptz(6)
+
+  @@index([created_at(sort: Desc)], map: "idx_anexo_firmas_created")
+  @@index([estado], map: "idx_anexo_firmas_estado")
+  @@map("anexo_firmas")
+  @@schema("pagos")
+}

@@ -95,8 +95,40 @@ export class FirmaTuDocuError extends Error {
   }
 }
 
-export function firmaTuDocuConfigurado(): boolean {
-  return Boolean(process.env.FTD_API_URL && process.env.FTD_API_KEY);
+/**
+ * FirmaTuDocu habilito los dos ambientes a la vez (10-12-2026), asi que el
+ * portal guarda dos juegos de credenciales y cada envio dice cual usa:
+ *
+ *   "principal"  FTD_API_URL / FTD_API_KEY            contrato de reserva y promesa
+ *   "produccion" FTD_API_URL_PROD / FTD_API_KEY_PROD  firma de anexos (firma real)
+ *
+ * El ambiente ("pruebas" o "produccion") NO se elige: sale de la clave de cada
+ * juego, asi que no hay forma de guardar un envio con el ambiente equivocado.
+ */
+export type Credencial = "principal" | "produccion";
+
+export type Entorno = "pruebas" | "produccion";
+
+const VARIABLES: Record<Credencial, { url: string; key: string }> = {
+  principal: { url: "FTD_API_URL", key: "FTD_API_KEY" },
+  produccion: { url: "FTD_API_URL_PROD", key: "FTD_API_KEY_PROD" },
+};
+
+function leer(cred: Credencial): { url: string; key: string } {
+  const v = VARIABLES[cred];
+  return { url: (process.env[v.url] || "").replace(/\/+$/, ""), key: process.env[v.key] || "" };
+}
+
+export function firmaTuDocuConfigurado(cred: Credencial = "principal"): boolean {
+  const { url, key } = leer(cred);
+  return Boolean(url && key);
+}
+
+/** Las variables que faltan, para decirlo en pantalla sin adivinar. */
+export function variablesQueFaltan(cred: Credencial): string[] {
+  const { url, key } = leer(cred);
+  const v = VARIABLES[cred];
+  return [...(url ? [] : [v.url]), ...(key ? [] : [v.key])];
 }
 
 /**
@@ -104,17 +136,21 @@ export function firmaTuDocuConfigurado(): boolean {
  * verdad, pero los correos SI salen: por eso el portal manda todo a la casilla
  * de quien envia, nunca a los clientes.
  */
-export function esAmbienteDePruebas(): boolean {
-  const key = process.env.FTD_API_KEY || "";
-  const url = process.env.FTD_API_URL || "";
+export function esAmbienteDePruebas(cred: Credencial = "principal"): boolean {
+  const { url, key } = leer(cred);
   return key.startsWith("ftd_test_") || url.includes("sandbox.");
 }
 
-function base(): { url: string; key: string } {
-  const url = (process.env.FTD_API_URL || "").replace(/\/+$/, "");
-  const key = process.env.FTD_API_KEY || "";
+/** El ambiente real de ese juego de credenciales, leido de la clave. */
+export function entornoDe(cred: Credencial = "principal"): Entorno {
+  return esAmbienteDePruebas(cred) ? "pruebas" : "produccion";
+}
+
+function base(cred: Credencial = "principal"): { url: string; key: string } {
+  const { url, key } = leer(cred);
   if (!url || !key) {
-    throw new FirmaTuDocuError(0, "sin_configurar", "Falta configurar FTD_API_URL y FTD_API_KEY en el servidor.");
+    const faltan = variablesQueFaltan(cred).join(" y ");
+    throw new FirmaTuDocuError(0, "sin_configurar", `Falta configurar ${faltan} en el servidor.`);
   }
   return { url, key };
 }
@@ -122,8 +158,9 @@ function base(): { url: string; key: string } {
 async function llamar(
   path: string,
   init: RequestInit & { idempotencyKey?: string } = {},
+  cred: Credencial = "principal",
 ): Promise<Response> {
-  const { url, key } = base();
+  const { url, key } = base(cred);
   const headers = new Headers(init.headers);
   headers.set("Authorization", `Bearer ${key}`);
   if (init.idempotencyKey) headers.set("Idempotency-Key", init.idempotencyKey);
@@ -152,13 +189,17 @@ async function llamar(
   return res;
 }
 
-async function json<T>(path: string, init?: RequestInit & { idempotencyKey?: string }): Promise<T> {
-  const res = await llamar(path, init);
+async function json<T>(
+  path: string,
+  init?: RequestInit & { idempotencyKey?: string },
+  cred: Credencial = "principal",
+): Promise<T> {
+  const res = await llamar(path, init, cred);
   return (await res.json()) as T;
 }
 
-export function obtenerCuenta(): Promise<FtdCuenta> {
-  return json<FtdCuenta>("/cuenta");
+export function obtenerCuenta(cred: Credencial = "principal"): Promise<FtdCuenta> {
+  return json<FtdCuenta>("/cuenta", undefined, cred);
 }
 
 /**
@@ -166,7 +207,11 @@ export function obtenerCuenta(): Promise<FtdCuenta> {
  * PDF en base64). `idempotencyKey` es obligatoria aca: un reintento con la
  * misma llave devuelve el documento ya creado en vez de crear (y cobrar) otro.
  */
-export function crearDocumento(doc: FtdNuevoDocumento, idempotencyKey: string): Promise<FtdDocumento> {
+export function crearDocumento(
+  doc: FtdNuevoDocumento,
+  idempotencyKey: string,
+  cred: Credencial = "principal",
+): Promise<FtdDocumento> {
   return json<FtdDocumento>("/documentos", {
     method: "POST",
     idempotencyKey,
@@ -183,37 +228,49 @@ export function crearDocumento(doc: FtdNuevoDocumento, idempotencyKey: string): 
       referenciaExterna: doc.referenciaExterna,
       metadatos: doc.metadatos,
     }),
-  });
+  }, cred);
 }
 
-export function obtenerDocumento(id: string): Promise<FtdDocumento> {
-  return json<FtdDocumento>(`/documentos/${encodeURIComponent(id)}`);
+export function obtenerDocumento(id: string, cred: Credencial = "principal"): Promise<FtdDocumento> {
+  return json<FtdDocumento>(`/documentos/${encodeURIComponent(id)}`, undefined, cred);
 }
 
 /** Documento con esa referenciaExterna (el id de la fila local), o null. */
-export async function buscarPorReferencia(referencia: string): Promise<FtdDocumento | null> {
+export async function buscarPorReferencia(
+  referencia: string,
+  cred: Credencial = "principal",
+): Promise<FtdDocumento | null> {
   const r = await json<{ datos: FtdDocumento[] }>(
     `/documentos?referenciaExterna=${encodeURIComponent(referencia)}&limite=1`,
+    undefined,
+    cred,
   );
   return r.datos?.[0] ?? null;
 }
 
-export function cancelarDocumento(id: string): Promise<FtdDocumento> {
-  return json<FtdDocumento>(`/documentos/${encodeURIComponent(id)}/cancelar`, { method: "POST" });
+export function cancelarDocumento(id: string, cred: Credencial = "principal"): Promise<FtdDocumento> {
+  return json<FtdDocumento>(`/documentos/${encodeURIComponent(id)}/cancelar`, { method: "POST" }, cred);
 }
 
-export function reenviarAviso(id: string, firmanteId: string): Promise<{ reenviado: boolean }> {
-  return json(`/documentos/${encodeURIComponent(id)}/firmantes/${encodeURIComponent(firmanteId)}/reenviar-aviso`, {
-    method: "POST",
-  });
+export function reenviarAviso(
+  id: string,
+  firmanteId: string,
+  cred: Credencial = "principal",
+): Promise<{ reenviado: boolean }> {
+  return json(
+    `/documentos/${encodeURIComponent(id)}/firmantes/${encodeURIComponent(firmanteId)}/reenviar-aviso`,
+    { method: "POST" },
+    cred,
+  );
 }
 
 /** Descarga el PDF: "notariado" (el final), "firmado" o "original". */
 export async function descargarArchivo(
   id: string,
   tipo: "notariado" | "firmado" | "original" = "notariado",
+  cred: Credencial = "principal",
 ): Promise<Buffer> {
-  const res = await llamar(`/documentos/${encodeURIComponent(id)}/archivo?tipo=${tipo}`);
+  const res = await llamar(`/documentos/${encodeURIComponent(id)}/archivo?tipo=${tipo}`, undefined, cred);
   return Buffer.from(await res.arrayBuffer());
 }
 

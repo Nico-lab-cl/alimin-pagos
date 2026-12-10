@@ -28,7 +28,8 @@ import {
   MessageCircle,
   FileSearch,
   Scale,
-  Smartphone
+  Smartphone,
+  FileSignature
 } from "lucide-react";
 import { signOut, useSession } from "next-auth/react";
 import { SearchProvider, useSearch } from "@/context/SearchContext";
@@ -61,6 +62,9 @@ const menuItems = [
   { href: "/admin/whatsapp", label: "WhatsApp", icon: MessageCircle },
   { href: "/admin/email", label: "Email", icon: Mail },
   { href: "/admin/proyecto-app", label: "Mi proyecto (app)", icon: Smartphone },
+  // Modulo aparte, con su propia clave: manda anexos a firma real y cada
+  // envio se cobra. Ver src/lib/anexos/.
+  { href: "/admin/anexos", label: "Firma de anexos", icon: FileSignature },
   // OJO: /admin/email-marketing es la pagina de Informes, no el canal de correo.
   // El nombre de la carpeta quedo de antes; el canal de correo es /admin/email.
   { href: "/admin/email-marketing", label: "Informes", icon: BarChart3 },
