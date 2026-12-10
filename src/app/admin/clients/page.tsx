@@ -38,7 +38,7 @@ export default function ClientsPage() {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [selectedStage, setSelectedStage] = useState("ALL");
-  const [sortBy, setSortBy] = useState<"none" | "lot_asc" | "lot_desc" | "mora_desc" | "mora_asc">("none");
+  const [sortBy, setSortBy] = useState<"none" | "lot_asc" | "lot_desc" | "mora_desc" | "mora_asc" | "stage_asc" | "stage_desc">("none");
   const [currentPage, setCurrentPage] = useState(1);
   const [selectedClient, setSelectedClient] = useState<any>(null);
   const [activeTab, setActiveTab] = useState<"ALL" | "LATE" | "GRACE" | "UPCOMING" | "OK">("ALL");
@@ -400,6 +400,19 @@ export default function ClientsPage() {
       const cmp = (a.penaltyAmount || 0) - (b.penaltyAmount || 0);
       return sortBy === "mora_desc" ? -cmp : cmp;
     }
+    if (sortBy === "stage_asc" || sortBy === "stage_desc") {
+      // Los clientes sin etapa quedan siempre al final, no se dan vuelta con el
+      // orden, para que no tapen la primera etapa al invertir.
+      const sinEtapaA = !a.lotStage;
+      const sinEtapaB = !b.lotStage;
+      if (sinEtapaA !== sinEtapaB) return sinEtapaA ? 1 : -1;
+      if (!sinEtapaA) {
+        const cmp = naturalLotCompare(String(a.lotStage), String(b.lotStage));
+        if (cmp !== 0) return sortBy === "stage_asc" ? cmp : -cmp;
+      }
+      // Dentro de la misma etapa, por numero de lote de menor a mayor.
+      return naturalLotCompare(a.lotNumber, b.lotNumber);
+    }
     return 0;
   });
 
@@ -508,7 +521,7 @@ export default function ClientsPage() {
             </select>
           )}
 
-          {/* Order by lot number or mora amount */}
+          {/* Orden por numero de lote, etapa o monto de mora */}
           <select
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
@@ -520,6 +533,12 @@ export default function ClientsPage() {
               <option value="lot_asc">Lote: Menor a mayor</option>
               <option value="lot_desc">Lote: Mayor a menor</option>
             </optgroup>
+            {uniqueStages.length > 0 && (
+              <optgroup label="Por etapa">
+                <option value="stage_asc">Etapa: Menor a mayor</option>
+                <option value="stage_desc">Etapa: Mayor a menor</option>
+              </optgroup>
+            )}
             <optgroup label="Por monto de mora">
               <option value="mora_desc">Mora: Mayor a menor</option>
               <option value="mora_asc">Mora: Menor a mayor</option>
