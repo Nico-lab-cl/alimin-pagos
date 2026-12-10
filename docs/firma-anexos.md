@@ -82,3 +82,31 @@ privados y no escritura pública. De ahí sale el costo.
 `prisma/migrations_manual/18_anexos_firma.sql`, **antes** del Redeploy. Es
 puramente aditiva: crea `pagos.anexo_firmas` y sus índices, no toca ninguna
 tabla existente.
+
+## Modo de ensayo (10-12-2026)
+
+La pantalla tiene un interruptor **Firma real / Ensayo**, y arranca siempre en
+firma real.
+
+**Ensayo** usa la cuenta sandbox (`FTD_API_URL` / `FTD_API_KEY`, la misma del
+contrato de reserva y la promesa): no se firma nada de verdad, no pasa por
+notario y no se cobra.
+
+Lo que hay que saber:
+
+- **Los correos salen igual.** El sandbox los manda de verdad, asi que no pueden
+  ir a los clientes: el modulo los reemplaza por el de quien ensaya (por defecto
+  el suyo, editable en la misma pantalla). Del segundo firmante en adelante usa
+  el truco del `+` (`juan+anexo2@gmail.com`) para que FirmaTuDocu los acepte
+  como distintos y todos lleguen a la misma bandeja.
+- **Se puede avanzar a mano.** En el historial, un ensayo muestra "Simular
+  firma" y "Simular notaria" para ver el flujo completo sin esperar a nadie.
+- **"Mandar a produccion"** repite ese mismo ensayo de verdad: el mismo PDF
+  guardado y los firmantes **tal como se escribieron**, con sus correos reales.
+  Por eso existe la columna `firmantes_pedidos` (migracion 19): `firmantes`
+  guarda lo que respondio FirmaTuDocu, con los correos ya cambiados.
+- **El ambiente que pide la pantalla se verifica contra la clave cargada.** Si
+  no calzan (una clave live donde iba la de pruebas, o al reves), el envio se
+  corta antes de salir. Es la diferencia entre un ensayo y $26.990 cobrados.
+- El candado de PDF repetido es por ambiente, asi que ensayar no bloquea el
+  envio real del mismo documento.

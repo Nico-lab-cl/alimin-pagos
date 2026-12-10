@@ -24,6 +24,8 @@ import {
   entrarAModuloAnexos,
   enviarAnexo,
   estadoAnexos,
+  repetirAnexoEnProduccion,
+  simularPasoAnexo,
   listarAnexos,
   salirDeModuloAnexos,
 } from "@/actions/anexos";
@@ -42,6 +44,7 @@ type Anexo = {
   titulo: string;
   estado: string;
   entorno: string;
+  sePuedeRepetir?: boolean;
   codigo: string | null;
   urlVerificacion: string | null;
   archivoNombre: string;
@@ -112,6 +115,10 @@ export default function AnexosPage() {
   const [firmantes, setFirmantes] = useState<Firmante[]>([{ ...VACIO }]);
   const [enviando, setEnviando] = useState(false);
   const [confirmar, setConfirmar] = useState(false);
+  // "produccion" es la firma de verdad; "pruebas" es el ensayo. Arranca
+  // SIEMPRE en produccion: que equivocarse cueste un clic deliberado.
+  const [ambiente, setAmbiente] = useState<"produccion" | "pruebas">("produccion");
+  const [correoEnsayo, setCorreoEnsayo] = useState("");
   const inputArchivo = useRef<HTMLInputElement>(null);
 
   const [anexos, setAnexos] = useState<Anexo[]>([]);
@@ -120,6 +127,7 @@ export default function AnexosPage() {
   async function cargar() {
     const e = await estadoAnexos();
     setEstado(e);
+    setCorreoEnsayo((prev) => prev || (e as any)?.correoAdmin || "");
     if ((e as any)?.acceso) {
       const r = await listarAnexos();
       if (!("error" in r) || !r.error) setAnexos((r.anexos || []) as Anexo[]);
@@ -180,17 +188,48 @@ export default function AnexosPage() {
       pdfBase64: archivo.base64,
       nota,
       firmantes,
+      ambiente,
+      correoEnsayo,
     });
     setEnviando(false);
     setConfirmar(false);
     if ((r as any).error) return toast.error((r as any).error, { duration: 8000 });
     for (const aviso of ((r as any).avisos || []) as string[]) toast.warning(aviso, { duration: 7000 });
-    toast.success(`Anexo enviado a firma (${(r as any).codigo}). Ya les llegó el correo.`);
+    toast.success(
+      ambiente === "pruebas"
+        ? `Ensayo enviado (${(r as any).codigo}). El correo te llegó a ti, no al cliente.`
+        : `Anexo enviado a firma (${(r as any).codigo}). Ya les llegó el correo.`,
+    );
     setTitulo("");
     setNota("");
     setArchivo(null);
     setFirmantes([{ ...VACIO }]);
     if (inputArchivo.current) inputArchivo.current.value = "";
+    const l = await listarAnexos();
+    setAnexos((l.anexos || []) as Anexo[]);
+  }
+
+  async function simular(a: Anexo, paso: "firmar" | "notariar") {
+    setOcupado(a.id);
+    const r = await simularPasoAnexo(a.id, paso);
+    setOcupado(null);
+    if ((r as any).error) return toast.error((r as any).error);
+    setAnexos((prev) => prev.map((x) => (x.id === a.id ? ((r as any).anexo as Anexo) : x)));
+    toast.success(paso === "firmar" ? "Firmado (de mentira)." : "Vuelto del notario (de mentira).");
+  }
+
+  async function repetir(a: Anexo) {
+    if (
+      !confirm(
+        `Se va a mandar "${a.titulo}" a PRODUCCIÓN, con los correos reales de los firmantes.\n\nEsta vez se firma de verdad y cuesta $26.990. ¿Seguro?`,
+      )
+    )
+      return;
+    setOcupado(a.id);
+    const r = await repetirAnexoEnProduccion(a.id);
+    setOcupado(null);
+    if ((r as any).error) return toast.error((r as any).error, { duration: 8000 });
+    toast.success(`Mandado a producción (${(r as any).codigo}). Ahora sí les llegó a ellos.`);
     const l = await listarAnexos();
     setAnexos((l.anexos || []) as Anexo[]);
   }
@@ -323,7 +362,57 @@ export default function AnexosPage() {
 
       {/* ----------------------------------------------------- formulario */}
       <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-5">
-        <h2 className="text-sm font-bold text-slate-800 uppercase tracking-tight">Nuevo anexo</h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-sm font-bold text-slate-800 uppercase tracking-tight">Nuevo anexo</h2>
+          {/* El ensayo usa la cuenta sandbox: nada se firma y nada se cobra. */}
+          {estado?.ensayoDisponible && (
+            <div className="flex items-center gap-1 bg-slate-100 rounded-xl p-1">
+              <button
+                type="button"
+                onClick={() => setAmbiente("produccion")}
+                className={cn(
+                  "text-xs font-bold rounded-lg px-3 py-1.5 transition",
+                  ambiente === "produccion" ? "bg-white text-slate-800 shadow-sm" : "text-slate-500",
+                )}
+              >
+                Firma real
+              </button>
+              <button
+                type="button"
+                onClick={() => setAmbiente("pruebas")}
+                className={cn(
+                  "text-xs font-bold rounded-lg px-3 py-1.5 transition",
+                  ambiente === "pruebas" ? "bg-white text-blue-700 shadow-sm" : "text-slate-500",
+                )}
+              >
+                Ensayo
+              </button>
+            </div>
+          )}
+        </div>
+
+        {ambiente === "pruebas" && (
+          <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 space-y-3">
+            <p className="text-sm text-blue-800">
+              <b>Ensayo.</b> Nada se firma de verdad y no se cobra. Los correos sí salen, así que van todos a ti, no a
+              los firmantes. Después, con un botón, mandas este mismo anexo a producción.
+            </p>
+            <div>
+              <label className="text-xs font-bold text-blue-700 uppercase">Correo del ensayo</label>
+              <input
+                type="email"
+                value={correoEnsayo}
+                onChange={(e) => setCorreoEnsayo(e.target.value)}
+                placeholder="tucorreo@aliminspa.cl"
+                className="w-full mt-1 border border-blue-200 bg-white rounded-xl px-3 py-2 text-sm"
+              />
+              <p className="text-[11px] text-blue-600 mt-1">
+                Si hay más de un firmante, al resto les toca una variante con “+” del mismo correo: llegan todas a tu
+                bandeja.
+              </p>
+            </div>
+          </div>
+        )}
 
         <div>
           <label className="text-xs font-bold text-slate-500 uppercase">Documento (PDF)</label>
@@ -442,14 +531,18 @@ export default function AnexosPage() {
 
         <div className="flex items-center justify-between pt-2 border-t border-slate-100">
           <p className="text-xs text-slate-500">
-            Todo lo que sale por FirmaTuDocu pasa por notario. Cada documento cuesta <b>$26.990</b>.
+            {ambiente === "pruebas" ? (
+              <>Ensayo: no pasa por notario y no se cobra.</>
+            ) : (
+              <>Todo lo que sale por FirmaTuDocu pasa por notario. Cada documento cuesta <b>$26.990</b>.</>
+            )}
           </p>
           <button
             onClick={() => setConfirmar(true)}
             disabled={!puedeEnviar || enviando}
             className="bg-brand-600 text-white rounded-xl px-5 py-2.5 text-sm font-semibold disabled:opacity-40 flex items-center gap-2"
           >
-            <Send className="w-4 h-4" /> Enviar a firma
+            <Send className="w-4 h-4" /> {ambiente === "pruebas" ? "Enviar ensayo" : "Enviar a firma"}
           </button>
         </div>
       </div>
@@ -510,6 +603,25 @@ export default function AnexosPage() {
                         {a.estado === "COMPLETADO" ? "PDF notariado" : "PDF firmado"}
                       </button>
                     )}
+                    {/* Solo en el ensayo: avanzar el flujo sin esperar a nadie. */}
+                    {a.entorno === "pruebas" && ["EN_FIRMA", "EN_NOTARIA"].includes(a.estado) && (
+                      <button
+                        onClick={() => simular(a, a.estado === "EN_FIRMA" ? "firmar" : "notariar")}
+                        disabled={ocupado === a.id}
+                        className="text-xs font-semibold text-blue-700 border border-blue-200 bg-blue-50 rounded-lg px-3 py-1.5 disabled:opacity-40"
+                      >
+                        {a.estado === "EN_FIRMA" ? "Simular firma" : "Simular notaría"}
+                      </button>
+                    )}
+                    {a.sePuedeRepetir && (
+                      <button
+                        onClick={() => repetir(a)}
+                        disabled={ocupado === a.id}
+                        className="text-xs font-semibold text-white bg-brand-600 rounded-lg px-3 py-1.5 flex items-center gap-1.5 disabled:opacity-40"
+                      >
+                        <Send className="w-3.5 h-3.5" /> Mandar a producción
+                      </button>
+                    )}
                     {["PREPARANDO", "EN_FIRMA"].includes(a.estado) && (
                       <button
                         onClick={() => cancelar(a)}
@@ -559,10 +671,16 @@ export default function AnexosPage() {
             <h3 className="text-base font-bold text-slate-800">Confirmar el envío</h3>
             <p className="text-sm text-slate-600 mt-2 leading-relaxed">
               Se va a mandar <b>{titulo}</b> a {listos.length} firmante{listos.length === 1 ? "" : "s"}.
-              {estado?.entorno === "produccion" && (
+              {ambiente === "produccion" ? (
                 <>
                   {" "}
                   Es firma real: les llega el correo y el documento <b>se cobra ($26.990)</b>.
+                </>
+              ) : (
+                <>
+                  {" "}
+                  Es un <b>ensayo</b>: no se firma, no se cobra y los correos llegan a{" "}
+                  <b>{correoEnsayo || "tu cuenta"}</b>.
                 </>
               )}
             </p>
@@ -583,7 +701,7 @@ export default function AnexosPage() {
                 className="bg-brand-600 text-white rounded-xl px-5 py-2 text-sm font-semibold flex items-center gap-2 disabled:opacity-50"
               >
                 {enviando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                Sí, enviar
+                {ambiente === "pruebas" ? "Sí, ensayar" : "Sí, enviar"}
               </button>
             </div>
           </div>

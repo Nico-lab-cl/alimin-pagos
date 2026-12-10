@@ -3,19 +3,28 @@
 import { auth } from "@/auth";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
-import { buscarPorReferencia, cancelarDocumento, descargarArchivo } from "@/lib/firmatudocu";
+import {
+  buscarPorReferencia,
+  cancelarDocumento,
+  descargarArchivo,
+  simularFirma,
+  simularNotaria,
+} from "@/lib/firmatudocu";
 import { mensajeDeError } from "@/lib/promesas/servicio";
 import { abrirAcceso, cerrarAcceso, claveConfigurada, claveCorrecta, tieneAcceso } from "@/lib/anexos/acceso";
 import {
-  CRED,
   MAXIMO_BYTES,
   anexosConfigurados,
   anotar,
+  credDeFila,
   enviarAnexoAFirma,
   entornoAnexos,
   faltaConfigurar,
   refrescarAnexo,
+  repetirEnProduccion,
   revisarFirmantes,
+  sincronizarAnexo,
+  type Ambiente,
   type FirmanteEntrada,
 } from "@/lib/anexos/servicio";
 
@@ -56,6 +65,8 @@ function vista(a: any) {
     archivoBytes: a.archivo_bytes as number,
     archivoSha256: a.archivo_sha256 as string,
     tieneNotariado: false,
+    // Un ensayo con su PDF y sus firmantes guardados se puede repetir tal cual.
+    sePuedeRepetir: a.entorno === "pruebas" && Boolean(((a.firmantes_pedidos as any[]) || []).length),
     nota: (a.nota as string | null) ?? null,
     error: (a.error as string | null) ?? null,
     enviadoPor: (a.enviado_por as string | null) ?? null,
@@ -81,11 +92,15 @@ export async function estadoAnexos() {
   const user = await admin();
   if (!user) return { error: "No autorizado" as const };
   return {
-    configurado: anexosConfigurados(),
-    faltan: faltaConfigurar(),
+    // Produccion: la firma de verdad. Ensayo: la cuenta sandbox, la misma que
+    // usan el contrato de reserva y la promesa.
+    configurado: anexosConfigurados("produccion"),
+    faltan: faltaConfigurar("produccion"),
+    entorno: anexosConfigurados("produccion") ? entornoAnexos("produccion") : null,
+    ensayoDisponible: anexosConfigurados("pruebas") && entornoAnexos("pruebas") === "pruebas",
     claveLista: claveConfigurada(),
-    entorno: anexosConfigurados() ? entornoAnexos() : null,
     acceso: await tieneAcceso(user.email),
+    correoAdmin: user.email,
     maximoBytes: MAXIMO_BYTES,
   };
 }
@@ -141,6 +156,7 @@ export async function listarAnexos() {
         archivo_bytes: true,
         archivo_sha256: true,
         firmantes: true,
+        firmantes_pedidos: true,
         nota: true,
         error: true,
         enviado_por: true,
@@ -179,6 +195,8 @@ export async function enviarAnexo(datos: {
   pdfBase64: string;
   nota?: string;
   firmantes: FirmanteEntrada[];
+  ambiente?: Ambiente;
+  correoEnsayo?: string;
 }) {
   const acc = await conAcceso();
   if ("error" in acc) return { error: acc.error };
@@ -194,6 +212,7 @@ export async function enviarAnexo(datos: {
     return { error: "No se pudo leer el archivo." };
   }
 
+  const ambiente: Ambiente = datos.ambiente === "pruebas" ? "pruebas" : "produccion";
   const r = await enviarAnexoAFirma({
     titulo: datos.titulo,
     pdf,
@@ -201,6 +220,9 @@ export async function enviarAnexo(datos: {
     firmantes: revisados.firmantes,
     nota: datos.nota,
     enviadoPor: user.email,
+    ambiente,
+    // El ensayo manda todos los correos a quien ensaya; por defecto, el suyo.
+    correoEnsayo: (datos.correoEnsayo || "").trim() || user.email,
   });
   if ("error" in r) return { error: r.error };
 
@@ -209,7 +231,7 @@ export async function enviarAnexo(datos: {
     await anotar(
       fila,
       "CREATE",
-      `Anexo enviado a firma por ${user.email} — archivo "${fila.archivo_nombre}" (${Math.round(fila.archivo_bytes / 1024)} KB, sha256 ${fila.archivo_sha256.slice(0, 12)}…), firmantes: ${revisados.firmantes
+      `Anexo ${ambiente === "pruebas" ? "ensayado" : "enviado a firma"} por ${user.email} — archivo "${fila.archivo_nombre}" (${Math.round(fila.archivo_bytes / 1024)} KB, sha256 ${fila.archivo_sha256.slice(0, 12)}…), firmantes: ${revisados.firmantes
         .map((f) => `${f.nombre} <${f.email}>`)
         .join("; ")}`,
       user,
@@ -244,7 +266,7 @@ export async function cancelarAnexo(id: string) {
     let ftdId = fila.ftd_document_id;
     if (!ftdId) {
       // Envio cortado a medias: puede que FirmaTuDocu si lo haya creado.
-      const existente = await buscarPorReferencia(fila.id, CRED).catch(() => null);
+      const existente = await buscarPorReferencia(fila.id, credDeFila(fila.entorno)).catch(() => null);
       if (!existente) {
         await prisma.anexoFirma.update({
           where: { id: fila.id },
@@ -255,9 +277,8 @@ export async function cancelarAnexo(id: string) {
       }
       ftdId = existente.id;
     }
-    const doc = await cancelarDocumento(ftdId, CRED);
+    const doc = await cancelarDocumento(ftdId, credDeFila(fila.entorno));
     await anotar(fila, "DELETE", `Anexo cancelado por ${user.email}`, user);
-    const { sincronizarAnexo } = await import("@/lib/anexos/servicio");
     await sincronizarAnexo(fila, doc);
     revalidatePath("/admin/anexos");
     return { success: true };
@@ -285,9 +306,67 @@ export async function descargarAnexoPdf(id: string, cual: "original" | "firmado"
       return { pdfBase64: Buffer.from(fila.notariado).toString("base64"), nombre: `${fila.titulo} (notariado).pdf` };
     }
     if (!fila.ftd_document_id) return { error: "Este envío no alcanzó a llegar a FirmaTuDocu." };
-    const pdf = await descargarArchivo(fila.ftd_document_id, cual, CRED);
+    const pdf = await descargarArchivo(fila.ftd_document_id, cual, credDeFila(fila.entorno));
     await anotar(fila, "OTHER", `Descargó el PDF ${cual} ${acc.user.email}`, acc.user);
     return { pdfBase64: pdf.toString("base64"), nombre: `${fila.titulo} (${cual}).pdf` };
+  } catch (e) {
+    return { error: mensajeDeError(e) };
+  }
+}
+
+/**
+ * Solo en el ensayo: firma por los que faltan o da el documento por vuelto del
+ * notario, para ver el flujo completo sin esperar a nadie. En produccion no
+ * existe: ahi firman las personas.
+ */
+export async function simularPasoAnexo(id: string, paso: "firmar" | "notariar") {
+  const acc = await conAcceso();
+  if ("error" in acc) return { error: acc.error };
+  try {
+    const fila = await prisma.anexoFirma.findUnique({ where: { id } });
+    if (!fila) return { error: "Envío no encontrado" };
+    if (fila.entorno !== "pruebas") return { error: "Solo se puede simular en el ensayo." };
+    if (!fila.ftd_document_id) return { error: "Este ensayo no alcanzó a llegar a FirmaTuDocu." };
+
+    // "Firmar" firma de una vez por todas las partes que faltan (el sandbox
+    // firma de a una). Tope de 10, que es el maximo de firmantes.
+    let doc = paso === "firmar" ? await simularFirma(fila.ftd_document_id) : await simularNotaria(fila.ftd_document_id);
+    for (let i = 0; paso === "firmar" && doc.estado === "EN_FIRMA" && i < 10; i++) {
+      doc = await simularFirma(fila.ftd_document_id);
+    }
+    const actual = await sincronizarAnexo(fila, doc);
+    const tiene = await prisma.anexoFirma.findFirst({ where: { id, notariado: { not: null } }, select: { id: true } });
+    return { success: true, anexo: { ...vista(actual), tieneNotariado: Boolean(tiene) } };
+  } catch (e) {
+    return { error: mensajeDeError(e) };
+  }
+}
+
+/**
+ * Manda a produccion el mismo anexo que ya se ensayo: mismo PDF y los
+ * firmantes con sus correos de verdad. Este si se firma y se cobra.
+ */
+export async function repetirAnexoEnProduccion(id: string) {
+  const acc = await conAcceso();
+  if ("error" in acc) return { error: acc.error };
+  const user = acc.user;
+  try {
+    const fila = await prisma.anexoFirma.findUnique({ where: { id } });
+    if (!fila) return { error: "Envío no encontrado" };
+    const r = await repetirEnProduccion(fila, user.email);
+    if ("error" in r) return { error: r.error };
+
+    const nueva = await prisma.anexoFirma.findUnique({ where: { id: r.id } });
+    if (nueva) {
+      await anotar(
+        nueva,
+        "CREATE",
+        `Anexo enviado a producción por ${user.email}, repitiendo el ensayo ${fila.ftd_codigo || fila.id}`,
+        user,
+      );
+    }
+    revalidatePath("/admin/anexos");
+    return { success: true, id: r.id, codigo: r.codigo };
   } catch (e) {
     return { error: mensajeDeError(e) };
   }

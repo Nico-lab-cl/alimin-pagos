@@ -658,6 +658,9 @@ model AnexoFirma {
   ftd_codigo       String?   @db.VarChar(50)
   estado           String    @db.VarChar(20)
   firmantes        Json?
+  /// Lo que escribio la persona, antes de reemplazar correos en el ensayo
+  /// (migracion 19). Es lo que se reusa al repetir el envio en produccion.
+  firmantes_pedidos Json?
   url_verificacion String?   @db.VarChar(500)
   archivo_nombre   String    @db.VarChar(255)
   archivo_bytes    Int
