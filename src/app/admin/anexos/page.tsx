@@ -119,6 +119,8 @@ export default function AnexosPage() {
   // SIEMPRE en produccion: que equivocarse cueste un clic deliberado.
   const [ambiente, setAmbiente] = useState<"produccion" | "pruebas">("produccion");
   const [correoEnsayo, setCorreoEnsayo] = useState("");
+  // En el ensayo, mandar a los correos de verdad en vez de al de quien ensaya.
+  const [correosReales, setCorreosReales] = useState(false);
   const inputArchivo = useRef<HTMLInputElement>(null);
 
   const [anexos, setAnexos] = useState<Anexo[]>([]);
@@ -190,6 +192,7 @@ export default function AnexosPage() {
       firmantes,
       ambiente,
       correoEnsayo,
+      correosReales: ambiente === "pruebas" && correosReales,
     });
     setEnviando(false);
     setConfirmar(false);
@@ -197,7 +200,9 @@ export default function AnexosPage() {
     for (const aviso of ((r as any).avisos || []) as string[]) toast.warning(aviso, { duration: 7000 });
     toast.success(
       ambiente === "pruebas"
-        ? `Ensayo enviado (${(r as any).codigo}). El correo te llegó a ti, no al cliente.`
+        ? correosReales
+          ? `Ensayo enviado (${(r as any).codigo}). Les llegó a los correos de verdad.`
+          : `Ensayo enviado (${(r as any).codigo}). El correo te llegó a ti, no al cliente.`
         : `Anexo enviado a firma (${(r as any).codigo}). Ya les llegó el correo.`,
     );
     setTitulo("");
@@ -394,10 +399,27 @@ export default function AnexosPage() {
         {ambiente === "pruebas" && (
           <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 space-y-3">
             <p className="text-sm text-blue-800">
-              <b>Ensayo.</b> Nada se firma de verdad y no se cobra. Los correos sí salen, así que van todos a ti, no a
-              los firmantes. Después, con un botón, mandas este mismo anexo a producción.
+              <b>Ensayo.</b> Nada se firma de verdad y no se cobra. Los correos sí salen, así que por defecto van todos
+              a ti, no a los firmantes. Después, con un botón, mandas este mismo anexo a producción.
             </p>
-            <div>
+            <label className="flex items-start gap-2 text-sm text-blue-900 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={correosReales}
+                onChange={(e) => setCorreosReales(e.target.checked)}
+                className="mt-0.5"
+              />
+              <span>
+                Mandar a los correos de verdad de cada firmante.
+                {correosReales && (
+                  <b className="block text-amber-700 mt-1">
+                    Les va a llegar una solicitud de firma real por un documento que es solo ensayo. Avísales antes, y
+                    ten claro que cuando lo mandes a producción les va a llegar una segunda.
+                  </b>
+                )}
+              </span>
+            </label>
+            <div className={cn(correosReales && "opacity-40 pointer-events-none")}>
               <label className="text-xs font-bold text-blue-700 uppercase">Correo del ensayo</label>
               <input
                 type="email"
@@ -679,8 +701,16 @@ export default function AnexosPage() {
               ) : (
                 <>
                   {" "}
-                  Es un <b>ensayo</b>: no se firma, no se cobra y los correos llegan a{" "}
-                  <b>{correoEnsayo || "tu cuenta"}</b>.
+                  Es un <b>ensayo</b>: no se firma y no se cobra.{" "}
+                  {correosReales ? (
+                    <>
+                      Los correos llegan a <b>cada firmante de verdad</b>.
+                    </>
+                  ) : (
+                    <>
+                      Los correos llegan a <b>{correoEnsayo || "tu cuenta"}</b>.
+                    </>
+                  )}
                 </>
               )}
             </p>

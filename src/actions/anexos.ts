@@ -197,6 +197,8 @@ export async function enviarAnexo(datos: {
   firmantes: FirmanteEntrada[];
   ambiente?: Ambiente;
   correoEnsayo?: string;
+  /** Solo en ensayo: mandar a los correos de verdad en vez de al de quien ensaya. */
+  correosReales?: boolean;
 }) {
   const acc = await conAcceso();
   if ("error" in acc) return { error: acc.error };
@@ -222,7 +224,8 @@ export async function enviarAnexo(datos: {
     enviadoPor: user.email,
     ambiente,
     // El ensayo manda todos los correos a quien ensaya; por defecto, el suyo.
-    correoEnsayo: (datos.correoEnsayo || "").trim() || user.email,
+    // Sin correo de ensayo no hay reemplazo: cada firmante recibe el suyo.
+    correoEnsayo: datos.correosReales ? undefined : (datos.correoEnsayo || "").trim() || user.email,
   });
   if ("error" in r) return { error: r.error };
 
@@ -231,7 +234,7 @@ export async function enviarAnexo(datos: {
     await anotar(
       fila,
       "CREATE",
-      `Anexo ${ambiente === "pruebas" ? "ensayado" : "enviado a firma"} por ${user.email} — archivo "${fila.archivo_nombre}" (${Math.round(fila.archivo_bytes / 1024)} KB, sha256 ${fila.archivo_sha256.slice(0, 12)}…), firmantes: ${revisados.firmantes
+      `Anexo ${ambiente === "pruebas" ? (datos.correosReales ? "ensayado con correos reales" : "ensayado") : "enviado a firma"} por ${user.email} — archivo "${fila.archivo_nombre}" (${Math.round(fila.archivo_bytes / 1024)} KB, sha256 ${fila.archivo_sha256.slice(0, 12)}…), firmantes: ${revisados.firmantes
         .map((f) => `${f.nombre} <${f.email}>`)
         .join("; ")}`,
       user,
