@@ -27,6 +27,29 @@ import EliminarClienteBoton from "@/components/admin/EliminarClienteBoton";
 import DocumentosCliente from "@/components/shared/DocumentosCliente";
 import { cn } from "@/lib/utils";
 
+// Los tramos de cuota (`installment_ranges`) vienen de la base como JSON, a
+// veces ya parseado y a veces como texto. Devuelve siempre una lista con los
+// numeros saneados, para que el formulario no tenga que adivinar.
+type TramoCuota = { from: number; to: number; amount: number };
+
+function parseRanges(raw: unknown): TramoCuota[] {
+  if (!raw) return [];
+  let data: unknown = raw;
+  if (typeof data === "string") {
+    try {
+      data = JSON.parse(data);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(data)) return [];
+  return (data as Record<string, unknown>[]).map((r) => ({
+    from: Number(r?.from ?? r?.start ?? 0) || 0,
+    to: Number(r?.to ?? r?.end ?? 0) || 0,
+    amount: Number(r?.amount ?? r?.value ?? 0) || 0,
+  }));
+}
+
 interface ClientDetailViewProps {
   selectedClient: any;
   onBack: () => void;
@@ -171,6 +194,7 @@ export default function ClientDetailView({ selectedClient, onBack, onUpdate, pro
     penalty_mode: selectedClient.penalty_mode || "AUTO",
     manual_penalty: selectedClient.manual_penalty || 0,
     extra_paid_amount: selectedClient.extra_paid_amount || 0,
+    installment_ranges: parseRanges(selectedClient.installment_ranges),
   });
 
   // Sync state on selectedClient change
@@ -209,6 +233,7 @@ export default function ClientDetailView({ selectedClient, onBack, onUpdate, pro
       penalty_mode: selectedClient.penalty_mode || "AUTO",
       manual_penalty: selectedClient.manual_penalty || 0,
       extra_paid_amount: selectedClient.extra_paid_amount || 0,
+      installment_ranges: parseRanges(selectedClient.installment_ranges),
     });
     setMoraForm({
       mora_status: selectedClient.mora_status || "ACTIVO",
@@ -476,6 +501,12 @@ export default function ClientDetailView({ selectedClient, onBack, onUpdate, pro
         penalty_mode: financesForm.penalty_mode,
         manual_penalty: Number(financesForm.manual_penalty),
         extra_paid_amount: Number(financesForm.extra_paid_amount),
+        // Se descartan los tramos a medio llenar: un tramo sin numeros o al
+        // reves (hasta < desde) no lo usaria nadie al calcular y solo ensucia
+        // la ficha.
+        installment_ranges: financesForm.installment_ranges
+          .map((r) => ({ from: Number(r.from), to: Number(r.to), amount: Number(r.amount) }))
+          .filter((r) => r.from > 0 && r.to >= r.from && r.amount > 0),
       });
 
       if (res.error) {
@@ -1470,6 +1501,7 @@ export default function ClientDetailView({ selectedClient, onBack, onUpdate, pro
                           penalty_mode: selectedClient.penalty_mode || "AUTO",
                           manual_penalty: selectedClient.manual_penalty || 0,
                           extra_paid_amount: selectedClient.extra_paid_amount || 0,
+                          installment_ranges: parseRanges(selectedClient.installment_ranges),
                         });
                       }}
                       className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-500 hover:text-slate-700 bg-slate-50 hover:bg-slate-100 rounded-lg border border-slate-200 transition-colors cursor-pointer"
@@ -1706,6 +1738,99 @@ export default function ClientDetailView({ selectedClient, onBack, onUpdate, pro
                       onChange={(e) => setFinancesForm({ ...financesForm, extra_paid_amount: Number(e.target.value) })}
                       className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-800 focus:border-brand-500 outline-none"
                     />
+                  </div>
+
+                  {/* Tramos: cuotas que valen distinto del Valor de Cuota.
+                      Sirven para los precios pactados antes de un alza y para
+                      dejar UNA cuota mas barata, que es como se devuelve un
+                      saldo a favor sin que el portal le anote multa al cliente
+                      por pagar de menos. */}
+                  <div className="sm:col-span-3 space-y-2 pt-4 mt-2 border-t border-slate-100">
+                    <div className="flex items-center justify-between gap-3 flex-wrap">
+                      <label className="text-[9px] font-bold uppercase tracking-wider text-slate-400">
+                        Cuotas con monto distinto (tramos)
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFinancesForm({
+                            ...financesForm,
+                            installment_ranges: [
+                              ...financesForm.installment_ranges,
+                              { from: 0, to: 0, amount: 0 },
+                            ],
+                          })
+                        }
+                        className="text-[10px] uppercase font-bold tracking-wider text-brand-700 hover:text-brand-800 flex items-center gap-1.5 bg-brand-50 border border-brand-200 px-3 py-2 rounded-xl cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" /> Agregar tramo
+                      </button>
+                    </div>
+                    <p className="text-[10px] text-slate-400 font-medium leading-relaxed">
+                      Las cuotas que no esten en ningun tramo valen {formatCLP(financesForm.valor_cuota)}. Para descontarle un saldo a favor a una cuota puntual, pon la misma cuota en Desde y Hasta con el monto rebajado.
+                    </p>
+                    {financesForm.installment_ranges.length === 0 ? (
+                      <p className="text-xs text-slate-400 italic">Todas las cuotas valen lo mismo.</p>
+                    ) : (
+                      <div className="space-y-2">
+                        {financesForm.installment_ranges.map((range, idx) => (
+                          <div key={idx} className="flex items-end gap-2 flex-wrap">
+                            <div className="space-y-1">
+                              <label className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Desde</label>
+                              <input
+                                type="number"
+                                value={range.from}
+                                onChange={(e) => {
+                                  const nuevos = [...financesForm.installment_ranges];
+                                  nuevos[idx] = { ...nuevos[idx], from: Number(e.target.value) };
+                                  setFinancesForm({ ...financesForm, installment_ranges: nuevos });
+                                }}
+                                className="w-20 bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-800 text-center focus:border-brand-500 outline-none"
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <label className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Hasta</label>
+                              <input
+                                type="number"
+                                value={range.to}
+                                onChange={(e) => {
+                                  const nuevos = [...financesForm.installment_ranges];
+                                  nuevos[idx] = { ...nuevos[idx], to: Number(e.target.value) };
+                                  setFinancesForm({ ...financesForm, installment_ranges: nuevos });
+                                }}
+                                className="w-20 bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-800 text-center focus:border-brand-500 outline-none"
+                              />
+                            </div>
+                            <div className="space-y-1 flex-1 min-w-[140px]">
+                              <label className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Monto de esas cuotas ($)</label>
+                              <input
+                                type="number"
+                                value={range.amount}
+                                onChange={(e) => {
+                                  const nuevos = [...financesForm.installment_ranges];
+                                  nuevos[idx] = { ...nuevos[idx], amount: Number(e.target.value) };
+                                  setFinancesForm({ ...financesForm, installment_ranges: nuevos });
+                                }}
+                                className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-800 focus:border-brand-500 outline-none"
+                              />
+                            </div>
+                            <button
+                              type="button"
+                              title="Quitar tramo"
+                              onClick={() =>
+                                setFinancesForm({
+                                  ...financesForm,
+                                  installment_ranges: financesForm.installment_ranges.filter((_, i) => i !== idx),
+                                })
+                              }
+                              className="h-[34px] w-10 flex items-center justify-center bg-red-50 text-red-500 hover:text-red-600 rounded-lg border border-red-100 cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
