@@ -14,6 +14,7 @@ import { toast } from "sonner";
 import { useSearch } from "@/context/SearchContext";
 import ClientDetailView from "@/components/admin/ClientDetailView";
 import { esClienteDePrueba } from "@/lib/clientesPrueba";
+import { tipoDeMora } from "@/lib/moraTipo";
 
 export default function ClientsPage() {
   const { search, setSearch, selectedClientId, setSelectedClientId, selectedClientProject, setSelectedClientProject } = useSearch();
@@ -41,7 +42,7 @@ export default function ClientsPage() {
   const [sortBy, setSortBy] = useState<"none" | "lot_asc" | "lot_desc" | "mora_desc" | "mora_asc" | "stage_asc" | "stage_desc">("none");
   const [currentPage, setCurrentPage] = useState(1);
   const [selectedClient, setSelectedClient] = useState<any>(null);
-  const [activeTab, setActiveTab] = useState<"ALL" | "LATE" | "GRACE" | "UPCOMING" | "OK">("ALL");
+  const [activeTab, setActiveTab] = useState<"ALL" | "LATE" | "LATE_INTERES" | "GRACE" | "UPCOMING" | "OK">("ALL");
   const [selectedClientIds, setSelectedClientIds] = useState<string[]>([]);
   
   // Edit State
@@ -158,11 +159,11 @@ export default function ClientsPage() {
     setCurrentPage(1);
   }, [search, selectedStage, selectedProject, activeTab, sortBy]);
 
-  // Al entrar a "En Mora (Crítico)" se ordena automaticamente por mora de mayor
+  // Al entrar a cualquiera de las dos pestanas de mora se ordena automaticamente por mora de mayor
   // a menor, para priorizar los casos mas urgentes sin que postventa tenga que
   // recordar tocar el dropdown. Se puede seguir cambiando manualmente despues.
   useEffect(() => {
-    if (activeTab === "LATE") {
+    if (activeTab === "LATE" || activeTab === "LATE_INTERES") {
       setSortBy("mora_desc");
     }
   }, [activeTab]);
@@ -339,7 +340,8 @@ export default function ClientsPage() {
       : ["OK", "COMPLETED"];
     return {
       total: fichasVigentes.length,
-      late: fichasVigentes.filter((c: any) => c.status === "LATE").length,
+      late: fichasVigentes.filter((c: any) => tipoDeMora(c) === "CUOTAS").length,
+      lateIntereses: fichasVigentes.filter((c: any) => tipoDeMora(c) === "INTERESES").length,
       grace: fichasVigentes.filter((c: any) => c.status === "GRACE").length,
       upcoming: fichasVigentes.filter((c: any) => c.status === "UPCOMING").length,
       ok: fichasVigentes.filter((c: any) => okStatuses.includes(c.status)).length,
@@ -385,7 +387,8 @@ export default function ClientsPage() {
 
     if (activeTab !== "ALL" && c.isGhostDuplicate) return false;
 
-    if (activeTab === "LATE" && c.status !== "LATE") return false;
+    if (activeTab === "LATE" && tipoDeMora(c) !== "CUOTAS") return false;
+    if (activeTab === "LATE_INTERES" && tipoDeMora(c) !== "INTERESES") return false;
     if (activeTab === "GRACE" && c.status !== "GRACE") return false;
     if (activeTab === "UPCOMING" && c.status !== "UPCOMING") return false;
     if (activeTab === "OK" && !okStatusesForTab.includes(c.status)) return false;
@@ -421,7 +424,7 @@ export default function ClientsPage() {
       ? filteredClients.filter((c: any) => selectedClientIds.includes(c.id))
       : filteredClients;
 
-    const headers = ["Cliente", "RUT", "Email", "Teléfono", "Lote", "Etapa", "Valor Total Terreno", "Reserva", "Pie", "Modalidad", "Valor Cuota", "Cuotas Pagadas", "Total Cuotas", "Día de Pago", "Fecha Cuota Actual", "Fecha Cuota Siguiente", "Estado", "Saldo Pendiente"];
+    const headers = ["Cliente", "RUT", "Email", "Teléfono", "Lote", "Etapa", "Valor Total Terreno", "Reserva", "Pie", "Modalidad", "Valor Cuota", "Cuotas Pagadas", "Total Cuotas", "Día de Pago", "Fecha Cuota Actual", "Fecha Cuota Siguiente", "Estado", "Tipo de Mora", "Mora Acumulada", "Saldo Pendiente"];
     const rows = listToExport.map((c: any) => [
       c.clientName || "",
       c.rut || "",
@@ -440,6 +443,8 @@ export default function ClientsPage() {
       formatFechaCsv(c.nextDueDate),
       formatFechaCsv(c.followingDueDate),
       c.status === "LATE" ? "MORA" : c.status === "FROZEN" ? "CONGELADO" : c.status === "GRACE" ? "GRACIA" : c.status === "UPCOMING" ? "AVISO" : "AL DÍA",
+      tipoDeMora(c) === "CUOTAS" ? "CUOTAS VENCIDAS" : tipoDeMora(c) === "INTERESES" ? "SOLO INTERESES" : "",
+      c.penaltyAmount || 0,
       c.pendingBalance || 0
     ]);
 
@@ -613,20 +618,39 @@ export default function ClientsPage() {
             </span>
           </button>
           
-          {/* Tab: En Mora */}
+          {/* Tab: En Mora por cuotas impagas */}
           <button
             onClick={() => setActiveTab("LATE")}
+            title="Clientes con cuotas vencidas sin pagar: deben capital."
             className={`px-4 py-2 text-xs font-semibold tracking-wider whitespace-nowrap transition-all border-b-2 cursor-pointer ${
-              activeTab === "LATE" 
-                ? "border-[#EF4444] text-[#EF4444] font-bold" 
+              activeTab === "LATE"
+                ? "border-[#EF4444] text-[#EF4444] font-bold"
                 : "border-transparent text-[#64748B] hover:text-[#EF4444]"
             }`}
           >
-            En Mora (Crítico) 
+            En Mora (Cuotas)
             <span className={`ml-2 px-2 py-0.5 rounded-full text-[10px] ${
               activeTab === "LATE" ? "bg-[#EF4444]/10 text-[#EF4444]" : "bg-red-50 text-red-500 border border-red-100"
             }`}>
               {stats.late}
+            </span>
+          </button>
+
+          {/* Tab: al dia en cuotas, pero arrastra intereses */}
+          <button
+            onClick={() => setActiveTab("LATE_INTERES")}
+            title="Clientes al día en sus cuotas que solo arrastran intereses de atrasos anteriores."
+            className={`px-4 py-2 text-xs font-semibold tracking-wider whitespace-nowrap transition-all border-b-2 cursor-pointer ${
+              activeTab === "LATE_INTERES"
+                ? "border-[#EA580C] text-[#EA580C] font-bold"
+                : "border-transparent text-[#64748B] hover:text-[#EA580C]"
+            }`}
+          >
+            Solo Intereses
+            <span className={`ml-2 px-2 py-0.5 rounded-full text-[10px] ${
+              activeTab === "LATE_INTERES" ? "bg-[#EA580C]/10 text-[#EA580C]" : "bg-orange-50 text-orange-600 border border-orange-100"
+            }`}>
+              {stats.lateIntereses}
             </span>
           </button>
 
@@ -713,44 +737,53 @@ export default function ClientsPage() {
                   <th className="px-6 py-4 text-xs font-semibold text-[#64748B] uppercase tracking-wider text-center">Lote</th>
                   <th className="px-6 py-4 text-xs font-semibold text-[#64748B] uppercase tracking-wider">Progreso de Cuotas</th>
                   <th className="px-6 py-4 text-xs font-semibold text-[#64748B] uppercase tracking-wider">Estado de Pago</th>
-                  <th className="px-6 py-4 text-xs font-semibold text-[#64748B] uppercase tracking-wider text-right">{activeTab === "LATE" ? "Mora Acumulada" : "Saldo Pendiente"}</th>
+                  <th className="px-6 py-4 text-xs font-semibold text-[#64748B] uppercase tracking-wider text-right">{activeTab === "LATE" || activeTab === "LATE_INTERES" ? "Mora Acumulada" : "Saldo Pendiente"}</th>
                   <th className="px-6 py-4 text-xs font-semibold text-[#64748B] uppercase tracking-wider text-center">Acciones</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E2E8F0] text-sm text-[#191c1e]">
                 {paginatedClients.map((c: any) => {
                   const isLate = c.status === "LATE";
+                  // El que solo arrastra intereses esta al dia en cuotas: se
+                  // marca distinto para no llamarlo igual que al que debe capital.
+                  const soloIntereses = isLate && tipoDeMora(c) === "INTERESES";
                   const isGrace = c.status === "GRACE";
                   const isUpcoming = c.status === "UPCOMING";
                   const isContado = c.status === "COMPLETED";
 
                   let clientNameColor = "text-slate-800";
-                  if (isLate) clientNameColor = "text-red-600";
+                  if (isLate) clientNameColor = soloIntereses ? "text-orange-700" : "text-red-600";
                   else if (isGrace) clientNameColor = "text-amber-700";
 
                   let avatarBg = "bg-brand-50 text-brand-600 border border-brand-100";
-                  if (isLate) avatarBg = "bg-red-50 text-red-600 border border-red-200";
+                  if (isLate) avatarBg = soloIntereses
+                    ? "bg-orange-50 text-orange-700 border border-orange-200"
+                    : "bg-red-50 text-red-600 border border-red-200";
                   else if (isGrace) avatarBg = "bg-amber-50 text-amber-700 border border-amber-200";
                   else if (isUpcoming) avatarBg = "bg-indigo-50 text-indigo-700 border border-indigo-200";
                   else if (isContado) avatarBg = "bg-emerald-50 text-emerald-700 border border-emerald-200";
 
                   let progressBarColor = "bg-brand-500";
-                  if (isLate) progressBarColor = "bg-[#EF4444]";
+                  if (isLate) progressBarColor = soloIntereses ? "bg-[#EA580C]" : "bg-[#EF4444]";
                   else if (isGrace) progressBarColor = "bg-[#F59E0B]";
                   else if (isUpcoming) progressBarColor = "bg-[#6366F1]";
                   else if (isContado) progressBarColor = "bg-[#10B981]";
 
                   let balanceColor = "text-[#191c1e]";
-                  if (isLate) balanceColor = "text-[#EF4444]";
+                  if (isLate) balanceColor = soloIntereses ? "text-[#EA580C]" : "text-[#EF4444]";
 
                   let badgeStyle = "bg-[#D1FAE5] text-emerald-700 border-[#10B981]/20";
                   let dotColor = "bg-[#10B981]";
                   let badgeText = "Al Día";
 
                   if (isLate) {
-                    badgeStyle = "bg-[#FEE2E2] text-[#EF4444] border-[#EF4444]/20";
-                    dotColor = "bg-[#EF4444]";
-                    badgeText = `En Mora (${c.lateDays}d)`;
+                    badgeStyle = soloIntereses
+                      ? "bg-orange-50 text-[#EA580C] border-[#EA580C]/20"
+                      : "bg-[#FEE2E2] text-[#EF4444] border-[#EF4444]/20";
+                    dotColor = soloIntereses ? "bg-[#EA580C]" : "bg-[#EF4444]";
+                    badgeText = soloIntereses
+                      ? `Solo Intereses (${c.lateDays}d)`
+                      : `En Mora (${c.lateDays}d)`;
                   } else if (isGrace) {
                     badgeStyle = "bg-[#FEF3C7] text-amber-700 border-[#F59E0B]/20";
                     dotColor = "bg-[#F59E0B]";
@@ -902,7 +935,7 @@ export default function ClientsPage() {
                       </td>
                       <td className="px-6 py-4 text-right">
                         <p className={`text-base font-bold italic tracking-tight group-hover:opacity-90 transition-opacity ${balanceColor}`}>
-                          {activeTab === "LATE" ? formatCLP(c.penaltyAmount) : formatCLP(c.pendingBalance)}
+                          {activeTab === "LATE" || activeTab === "LATE_INTERES" ? formatCLP(c.penaltyAmount) : formatCLP(c.pendingBalance)}
                         </p>
                       </td>
                       <td className="px-6 py-4" onClick={(e) => e.stopPropagation()}>

@@ -14,6 +14,7 @@ import {
 import { memoryCache } from "@/lib/cache";
 import { detectarFichasFantasma } from "@/lib/fichasDuplicadas";
 import { coTitularesPorReserva } from "@/lib/coTitulares";
+import { tipoDeMora } from "@/lib/moraTipo";
 
 const CACHE_TTL = 300; // 5 minutes
 
@@ -497,6 +498,8 @@ export async function computePostventaData(projectSlug: string) {
         isGracePeriod,
         isUpcoming,
         isLate: penaltyAmount > 0,
+        // "Debe cuotas" o "solo debe intereses". Ver lib/moraTipo.ts.
+        moraTipo: tipoDeMora({ status, penaltyAmount, overdueInstallments }),
         mora_frozen: res.mora_frozen,
         mora_status: res.mora_status || (res.mora_frozen ? "CONGELADO" : "ACTIVO"),
         status,
@@ -552,6 +555,8 @@ export async function computePostventaData(projectSlug: string) {
     const stats = {
       total: fichasReales.length,
       late: fichasReales.filter((d) => d.status === "LATE").length,
+      lateCuotas: fichasReales.filter((d) => d.moraTipo === "CUOTAS").length,
+      lateIntereses: fichasReales.filter((d) => d.moraTipo === "INTERESES").length,
       grace: fichasReales.filter((d) => d.status === "GRACE").length,
       upcoming: fichasReales.filter((d) => d.status === "UPCOMING").length,
       ok: fichasReales.filter((d) => d.status === "OK").length,
