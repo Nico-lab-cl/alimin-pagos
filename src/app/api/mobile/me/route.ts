@@ -54,7 +54,7 @@ export async function GET(request: Request) {
       pago: {
         ...reglas,
         minimo: totalParaItems(cuotas, reglas.minimoItems),
-        // Vencidas pero todavia en gracia: no entran al minimo, se ofrecen sin multa.
+        // Vencidas pero todavia en gracia: entran al minimo, pero sin multa.
         cuotasEnGracia: cuotas
           .filter((c) => c.number > 0 && c.isOverdue && !c.hasPenalty)
           .map((c) => ({ number: c.number, dueDate: c.dueDate, multaDesde: c.interestStartDate, amount: c.baseAmount ?? c.amount })),

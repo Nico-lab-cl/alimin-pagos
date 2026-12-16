@@ -4,6 +4,7 @@ import { getClientPOV, adjuntarComprobanteACuotaPagada } from "@/actions/postven
 import { uploadPaymentReceipt } from "@/actions/user";
 import { formatCLP, getDownloadFilename, downloadDocument, cn, formatInstallmentsLabel, comprobanteCubreCuota, urlReciboOficial } from "@/lib/utils";
 import { fechaDePagoComprobante } from "@/lib/receiptDocs";
+import { reglasDePago } from "@/lib/planDePago";
 import DocumentosCliente from "@/components/shared/DocumentosCliente";
 import { toast } from "sonner";
 import {
@@ -693,11 +694,12 @@ function PaymentView({ data, reservationId }: { data: any; reservationId: string
     return () => window.removeEventListener("resize", handleResize);
   }, []);
 
-  const overdueCount = data.upcomingInstallments?.filter((c: any) => c.number > 0 && c.hasPenalty).length || 0;
-  const hasHistoricalItem = data.upcomingInstallments?.some((c: any) => c.number === 0 || c.isHistorical) || false;
-  const histOffset = hasHistoricalItem ? 1 : 0;
-  const mandatoryCount = histOffset + Math.max(1, overdueCount);
-  const maxInstallmentsCount = histOffset + (data.upcomingInstallments?.filter((c: any) => c.number > 0).length || 1);
+  // Misma regla que el portal del cliente y la app (src/lib/planDePago.ts): mora
+  // historica (si hay) + todas las cuotas vencidas, esten o no en gracia.
+  const reglas = reglasDePago(data.upcomingInstallments);
+  const overdueCount = reglas.cuotasVencidas;
+  const mandatoryCount = reglas.minimoItems;
+  const maxInstallmentsCount = reglas.maximoItems;
 
   useEffect(() => {
     if (data.upcomingInstallments && data.upcomingInstallments.length > 0) {
@@ -902,7 +904,7 @@ function PaymentView({ data, reservationId }: { data: any; reservationId: string
                   >
                     {realCuotasForCards.map((cuota: any, idx: number) => {
                       const isActive = !showingTotal && activeIdx === idx;
-                      const isOverdue = cuota.lateDays > 0;
+                      const isOverdue = cuota.isOverdue || cuota.lateDays > 0;
                       return (
                         <div 
                           key={cuota.number} 
@@ -1041,7 +1043,7 @@ function PaymentView({ data, reservationId }: { data: any; reservationId: string
                             <span className="bg-red-50 text-red-700 text-[9px] font-bold px-2 py-0.5 rounded-md border border-red-100 uppercase tracking-wider">
                               +90 días
                             </span>
-                          ) : c.lateDays > 0 ? (
+                          ) : c.isOverdue || c.lateDays > 0 ? (
                             <span className="bg-orange-50 text-orange-700 text-[9px] font-bold px-2 py-0.5 rounded-md border border-orange-100 uppercase tracking-wider">
                               Vencida
                             </span>

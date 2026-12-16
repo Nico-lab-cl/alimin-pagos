@@ -2959,7 +2959,8 @@ export async function getClientPOV(reservationId: string) {
           moraCredit: instMoraCredits,
           lateDays: installmentLateDays,
           dailyPenalty: hasPenalty ? activeDailyPenalty : 0,
-          isOverdue
+          isOverdue,
+          isGracePeriod
         });
       }
 

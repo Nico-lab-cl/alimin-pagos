@@ -446,7 +446,8 @@ export async function cargarTerrenosDelUsuario(userId: string) {
             moraCredit: instMoraCredits,
             lateDays: installmentLateDays,
             dailyPenalty: hasPenalty ? dailyPenaltyRate : 0,
-            isOverdue
+            isOverdue,
+            isGracePeriod
           });
         }
       }

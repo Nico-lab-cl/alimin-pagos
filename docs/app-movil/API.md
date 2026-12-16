@@ -67,12 +67,16 @@ Cada lote trae además `pago`, calculado con `src/lib/planDePago.ts`, la misma
 regla de la pantalla de pago del portal:
 
 - `minimoItems`: cuántos elementos de `upcomingInstallments` hay que pagar sí o
-  sí (la mora histórica, si hay, más todas las cuotas con multa; mínimo una).
+  sí (la mora histórica, si hay, más las cuotas con multa y las vencidas que
+  siguen en gracia; mínimo una).
+- `cuotasVencidas`: cuántas cuotas entran al mínimo (con multa + en gracia).
+  `cuotasConMulta` es solo la parte de ellas que ya cobra interés. A un
+  cliente congelado no se le cuentan las vencidas sin multa.
 - `minimo`: `{ baseAmount, penaltyAmount, moraHistorica, totalAmount }` de ese
   mínimo. `totalAmount` es el "para quedar al día" que muestra la app.
 - `cuotasEnGracia`: cuotas que ya vencieron pero siguen en sus días de gracia.
-  No entran al mínimo; la app las ofrece como opcionales, "sin multa hasta"
-  el día anterior a `multaDesde`.
+  Entran al mínimo, pero sin multa: "sin multa hasta" el día anterior a
+  `multaDesde`.
 - `maximoItems`: hasta cuántas se pueden pagar adelantadas.
 
 Y `pendientes`: los comprobantes que el cliente envió y siguen `PENDING`, más los

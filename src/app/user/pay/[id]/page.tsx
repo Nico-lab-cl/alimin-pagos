@@ -236,7 +236,7 @@ export default function PaymentPage({ params }: { params: Promise<{ id: string }
   // Misma regla que la app movil (src/lib/planDePago.ts): mora historica (si hay)
   // + todas las cuotas con multa, minimo una cuota.
   const reglas = reglasDePago(lot.upcomingInstallments);
-  const overdueCount = reglas.cuotasConMulta;
+  const overdueCount = reglas.cuotasVencidas;
   const mandatoryCount = reglas.minimoItems;
   const maxInstallmentsCount = reglas.maximoItems;
 
@@ -363,7 +363,7 @@ export default function PaymentPage({ params }: { params: Promise<{ id: string }
                   >
                     {realCuotasForCards.map((cuota: any, idx: number) => {
                       const isActive = !showingTotal && activeIdx === idx;
-                      const isOverdue = cuota.lateDays > 0;
+                      const isOverdue = cuota.isOverdue || cuota.lateDays > 0;
                       return (
                         <div 
                           key={cuota.number} 
@@ -502,7 +502,7 @@ export default function PaymentPage({ params }: { params: Promise<{ id: string }
                             <span className="bg-red-50 text-red-700 text-[9px] font-bold px-2 py-0.5 rounded-md border border-red-100 uppercase tracking-wider">
                               +90 días
                             </span>
-                          ) : c.lateDays > 0 ? (
+                          ) : c.isOverdue || c.lateDays > 0 ? (
                             <span className="bg-orange-50 text-orange-700 text-[9px] font-bold px-2 py-0.5 rounded-md border border-orange-100 uppercase tracking-wider">
                               Vencida
                             </span>
