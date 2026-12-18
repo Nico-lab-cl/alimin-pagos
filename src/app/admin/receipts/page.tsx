@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useMemo } from "react";
-import { getAdminProjects, approveReceipt, approveReceiptAsInterestPayment, rejectReceipt, getAllReceipts, deletePaymentReceipt } from "@/actions/postventa";
+import { getAdminProjects, approveReceipt, approveReceiptAsInterestPayment, rejectReceipt, getAllReceipts, getReceiptFile, deletePaymentReceipt } from "@/actions/postventa";
 import { formatCLP, cn, getReceiptDownloadFilename, downloadDocument, downloadCsv } from "@/lib/utils";
 import {
   SCOPE_LABELS,
@@ -120,7 +120,36 @@ export default function ReceiptsPage() {
   // Id del comprobante que se está previsualizando, para poder ofrecer la
   // descarga con su nombre correcto cuando el formato no se puede mostrar.
   const [previewDownloadId, setPreviewDownloadId] = useState<string | null>(null);
+  // Archivos de comprobante ya pedidos, por id. La lista llega sin ellos (eran
+  // cientos de MB en base64); se piden de a uno al mirarlos o descargarlos.
+  // undefined = no pedido todavía; "" = el comprobante no tiene archivo.
+  const [receiptFiles, setReceiptFiles] = useState<Record<string, string>>({});
   const itemsPerPage = 7; // Mockup shows 7 items per page
+
+  const loadReceiptFile = async (id: string): Promise<string | null> => {
+    if (receiptFiles[id] !== undefined) return receiptFiles[id];
+    const result = await getReceiptFile(id);
+    if (result.error) {
+      toast.error(result.error);
+      return null;
+    }
+    const url = result.receiptUrl || "";
+    setReceiptFiles((prev) => ({ ...prev, [id]: url }));
+    return url;
+  };
+
+  const previewReceipt = async (id: string) => {
+    const url = await loadReceiptFile(id);
+    if (url === null) return;
+    setPreviewUrl(url);
+    setPreviewDownloadId(id);
+  };
+
+  const downloadReceipt = async (id: string) => {
+    const url = await loadReceiptFile(id);
+    if (url === null) return;
+    downloadDocument(url, getReceiptDownloadFilename(url, id));
+  };
 
   // Active tab state: 'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED'
   const [activeTab, setActiveTab] = useState<"ALL" | "PENDING" | "APPROVED" | "REJECTED">("ALL");
@@ -823,22 +852,14 @@ export default function ReceiptsPage() {
                   <div className="col-span-1 flex items-center md:justify-center gap-1.5">
                     <span className="md:hidden block text-[9px] font-bold text-slate-400 uppercase tracking-wider mr-auto">Comprobante:</span>
                     <button
-                      onClick={() => {
-                        setPreviewUrl(receipt.receipt_url);
-                        setPreviewDownloadId(receipt.id);
-                      }}
+                      onClick={() => previewReceipt(receipt.id)}
                       className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
                       title="Previsualizar Comprobante"
                     >
                       <Eye className="w-4 h-4" />
                     </button>
                     <button
-                      onClick={() =>
-                        downloadDocument(
-                          receipt.receipt_url,
-                          getReceiptDownloadFilename(receipt.receipt_url, receipt.id)
-                        )
-                      }
+                      onClick={() => downloadReceipt(receipt.id)}
                       className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
                       title="Descargar Comprobante"
                     >
@@ -852,6 +873,7 @@ export default function ReceiptsPage() {
                     <button
                       onClick={() => {
                         setSelectedReceipt(receipt);
+                        loadReceiptFile(receipt.id);
                         setShowRejectionForm(false);
                         setShowDeleteForm(false);
                         setRejectionReason("");
@@ -1412,7 +1434,15 @@ export default function ReceiptsPage() {
               
               <div className="flex-1 w-full bg-white border border-slate-200 rounded-xl overflow-hidden shadow-inner flex items-center justify-center relative">
                 {(() => {
-                  const respaldo = receiptFormat(selectedReceipt.receipt_url);
+                  const archivo = receiptFiles[selectedReceipt.id];
+                  if (archivo === undefined) {
+                    return (
+                      <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                        Cargando comprobante...
+                      </p>
+                    );
+                  }
+                  const respaldo = receiptFormat(archivo);
                   if (respaldo.kind === "image" && respaldo.previewable) {
                     return (
                       <img
@@ -1452,22 +1482,14 @@ export default function ReceiptsPage() {
 
               <div className="w-full flex gap-2 mt-4">
                 <button
-                  onClick={() => {
-                    setPreviewUrl(selectedReceipt.receipt_url);
-                    setPreviewDownloadId(selectedReceipt.id);
-                  }}
+                  onClick={() => previewReceipt(selectedReceipt.id)}
                   className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 border border-slate-200 bg-white rounded-xl text-xs text-slate-600 hover:bg-slate-50 hover:text-slate-800 transition-colors shadow-sm font-bold"
                 >
                   <Eye className="w-4 h-4" />
                   Previsualizar
                 </button>
                 <button
-                  onClick={() =>
-                    downloadDocument(
-                      selectedReceipt.receipt_url,
-                      getReceiptDownloadFilename(selectedReceipt.receipt_url, selectedReceipt.id)
-                    )
-                  }
+                  onClick={() => downloadReceipt(selectedReceipt.id)}
                   className="p-2 border border-slate-200 bg-white hover:bg-slate-50 text-slate-500 rounded-xl transition-colors shadow-sm cursor-pointer"
                   title="Descargar archivo original"
                 >

@@ -1238,10 +1238,29 @@ export async function getAllReceipts(projectSlug: string) {
       };
     }
 
+    // Sin receipt_url: muchos comprobantes están guardados como base64 dentro de
+    // esa columna, y traerlos todos juntos hacía que la bandeja de Lomas pesara
+    // 215 MB (18-12-2026) y el navegador nunca terminara de cargarla. El archivo
+    // se pide de a uno con getReceiptFile al previsualizarlo o descargarlo.
     const receipts = await prisma.paymentReceipt.findMany({
       where,
       orderBy: { created_at: "desc" },
-      include: {
+      select: {
+        id: true,
+        reservation_id: true,
+        lot_id: true,
+        amount_clp: true,
+        status: true,
+        scope: true,
+        installments_count: true,
+        nominal_installment_number: true,
+        nominal_installment_range: true,
+        rejection_reason: true,
+        created_at: true,
+        processed_at: true,
+        paid_at: true,
+        oculto_at: true,
+        oculto_motivo: true,
         reservation: {
           select: {
             name: true,
@@ -1279,6 +1298,39 @@ export async function getAllReceipts(projectSlug: string) {
   } catch (error) {
     console.error("Error getting all receipts:", error);
     return { error: "Error al cargar historial de comprobantes", receipts: [] };
+  }
+}
+
+/**
+ * El archivo de UN comprobante (link o base64), para la bandeja. Va aparte de
+ * getAllReceipts para que la lista no cargue todos los archivos de una vez.
+ */
+export async function getReceiptFile(receiptId: string) {
+  const session = await auth();
+  const user = session?.user as any;
+  if (!session?.user || user?.role !== "ADMIN") {
+    return { error: "No autorizado", receiptUrl: null };
+  }
+
+  try {
+    const receipt = await prisma.paymentReceipt.findUnique({
+      where: { id: receiptId },
+      select: {
+        receipt_url: true,
+        reservation: { select: { project: { select: { slug: true } } } },
+      },
+    });
+    if (!receipt) return { error: "Comprobante no encontrado", receiptUrl: null };
+
+    const slug = receipt.reservation?.project?.slug;
+    if (Array.isArray(user.allowedProjects) && !user.allowedProjects.includes(slug)) {
+      return { error: "No autorizado", receiptUrl: null };
+    }
+
+    return { success: true, receiptUrl: receipt.receipt_url };
+  } catch (error) {
+    console.error("Error getting receipt file:", error);
+    return { error: "Error al cargar el comprobante", receiptUrl: null };
   }
 }
 
