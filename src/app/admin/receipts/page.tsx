@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useMemo } from "react";
 import { getAdminProjects, approveReceipt, approveReceiptAsInterestPayment, rejectReceipt, getAllReceipts, getReceiptFile, deletePaymentReceipt } from "@/actions/postventa";
-import { formatCLP, cn, getReceiptDownloadFilename, downloadDocument, downloadCsv } from "@/lib/utils";
+import { formatCLP, cn, getReceiptDownloadFilename, downloadDocument, downloadCsv, parsePesos, pesosInput } from "@/lib/utils";
 import {
   SCOPE_LABELS,
   receiptFormat,
@@ -1252,10 +1252,10 @@ export default function ReceiptsPage() {
                         Monto transferido
                       </label>
                       <input
-                        type="number"
-                        min={1}
-                        value={approveAmount}
-                        onChange={(e) => setApproveAmount(Number(e.target.value))}
+                        type="text"
+                        inputMode="numeric"
+                        value={pesosInput(approveAmount)}
+                        onChange={(e) => setApproveAmount(parsePesos(e.target.value))}
                         className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 focus:border-brand-500 focus:bg-white outline-none transition-all"
                       />
                     </div>

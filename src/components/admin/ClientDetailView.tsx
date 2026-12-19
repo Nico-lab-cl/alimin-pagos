@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { formatCLP, formatDate, getDownloadFilename, downloadDocument } from "@/lib/utils";
+import { formatCLP, formatDate, getDownloadFilename, downloadDocument, parsePesos, pesosInput } from "@/lib/utils";
 import {
   ArrowLeft, Bell, HelpCircle, User, FileText, Calendar, Building, Clock,
   AlertTriangle, Phone, CheckCircle2, ChevronRight, ChevronDown, Download, Plus,
@@ -2594,10 +2594,11 @@ export default function ClientDetailView({ selectedClient, onBack, onUpdate, pro
             <form onSubmit={handleRegisterPayment} className="space-y-4 text-xs font-semibold text-slate-700">
               <div className="space-y-1">
                 <label className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Monto del Pago ($)</label>
-                <input 
-                  type="number" 
-                  value={paymentForm.amount || ""}
-                  onChange={e => setPaymentForm({...paymentForm, amount: Number(e.target.value)})}
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={pesosInput(paymentForm.amount)}
+                  onChange={e => setPaymentForm({...paymentForm, amount: parsePesos(e.target.value)})}
                   className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-800 focus:border-brand-500 outline-none"
                   placeholder="Monto en CLP"
                   required
@@ -2870,10 +2871,11 @@ export default function ClientDetailView({ selectedClient, onBack, onUpdate, pro
                       <label className="block text-[9px] uppercase tracking-wider text-red-500 font-bold">
                         {moraForm.penalty_mode === "PACTADO" ? "Monto Pactado: total de intereses ($)" : "Monto de Multa Fijo ($)"}
                       </label>
-                      <input 
-                        type="number" 
-                        value={moraForm.manual_penalty || 0}
-                        onChange={e => setMoraForm({...moraForm, manual_penalty: Number(e.target.value)})}
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={pesosInput(moraForm.manual_penalty) || "0"}
+                        onChange={e => setMoraForm({...moraForm, manual_penalty: parsePesos(e.target.value)})}
                         className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-800 focus:border-red-400 outline-none"
                         placeholder="Monto en CLP"
                       />

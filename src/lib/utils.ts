@@ -18,6 +18,22 @@ export function formatCLP(amount: number | null | undefined): string {
 }
 
 /**
+ * Lee un monto en pesos tal como se escribe en Chile: "5.000", "$5.000" o
+ * "5000" son 5000. Un <input type="number"> toma el punto como decimal y
+ * "5.000" quedaba en $5 (caso Magdalena Cofre, 18-12-2026). Los pesos no
+ * tienen decimales, así que se descarta todo lo que no sea dígito.
+ */
+export function parsePesos(text: string): number {
+  const digits = text.replace(/\D/g, "");
+  return digits ? Number(digits) : 0;
+}
+
+/** Muestra un monto en un campo de texto con puntos de miles, sin "$". */
+export function pesosInput(amount: number | null | undefined): string {
+  return amount ? amount.toLocaleString("es-CL") : "";
+}
+
+/**
  * Format a date to a human-readable Chilean format.
  */
 export function formatDate(date: Date | string | null | undefined): string {

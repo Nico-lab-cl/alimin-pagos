@@ -291,6 +291,12 @@ function calculateMoraForInstallmentsBeingPaid(
   return total;
 }
 
+// Los pesos no tienen decimales. Un monto con decimales es un "5.000" que el
+// navegador leyó como 5 (caso Magdalena Cofre, 18-12-2026): se rechaza en vez
+// de abonar $5 y dejar el resto como multa fija que crece.
+function esMontoEnPesos(amount: number) {
+  return Number.isInteger(amount) && amount > 0;
+}
 
 export async function approveReceipt(
   receiptId: string,
@@ -316,6 +322,9 @@ export async function approveReceipt(
   const user = session?.user as any;
   if (!session?.user || user?.role !== "ADMIN") {
     return { error: "No autorizado" };
+  }
+  if (datosReales?.amount != null && !esMontoEnPesos(datosReales.amount)) {
+    return { error: "El monto debe ser en pesos, sin decimales" };
   }
 
   try {
@@ -370,6 +379,9 @@ export async function approveReceiptAsInterestPayment(
   const adminUser = session?.user as any;
   if (!session?.user || adminUser?.role !== "ADMIN") {
     return { error: "No autorizado" };
+  }
+  if (datosReales?.amount != null && !esMontoEnPesos(datosReales.amount)) {
+    return { error: "El monto debe ser en pesos, sin decimales" };
   }
 
   try {
@@ -1885,6 +1897,9 @@ export async function registerManualPayment(
   if (!session?.user || adminUser?.role !== "ADMIN") {
     return { error: "No autorizado" };
   }
+  if (!esMontoEnPesos(data.amount)) {
+    return { error: "El monto debe ser en pesos, sin decimales" };
+  }
 
   const kind = data.kind ?? (data.isPie ? "PIE" : "CUOTA");
 
@@ -2131,6 +2146,9 @@ export async function registerInterestPayment(
   const adminUser = session?.user as any;
   if (!session?.user || adminUser?.role !== "ADMIN") {
     return { error: "No autorizado" };
+  }
+  if (!esMontoEnPesos(data.amount)) {
+    return { error: "El monto debe ser en pesos, sin decimales" };
   }
 
   try {
