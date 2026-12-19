@@ -745,6 +745,40 @@ function PaymentView({ data, reservationId }: { data: any; reservationId: string
 
   const hasMoraOrPenalty = penaltyAmount > 0 || moraHistorica > 0;
 
+  // Pago con tarjeta: mismo recuadro que ve el cliente, solo de muestra. Desde
+  // acá no se puede pagar: el pago quedaría a nombre de la cuenta admin.
+  const conTarjeta = !!data.pagoConTarjeta;
+  const cajaTarjeta = conTarjeta ? (
+    <div className="bg-white border-2 border-brand-600 rounded-2xl p-5 space-y-4 shadow-sm">
+      <div className="flex items-start gap-3">
+        <div className="w-10 h-10 rounded-xl bg-brand-50 flex items-center justify-center text-brand-600 border border-brand-100 shrink-0">
+          <CreditCard className="w-5 h-5" />
+        </div>
+        <div>
+          <h4 className="text-sm font-bold text-slate-800">Paga con tarjeta de crédito o débito</h4>
+          <p className="text-xs text-slate-500 font-medium mt-0.5">
+            Pago seguro en Banchile Pagos. Se confirma al instante y tu recibo queda en Documentos.
+          </p>
+        </div>
+      </div>
+      <button
+        type="button"
+        disabled
+        title="Vista previa: el pago con tarjeta lo hace el cliente desde su cuenta"
+        className="w-full py-4 rounded-xl font-bold text-sm text-white flex items-center justify-center gap-2 shadow-sm bg-brand-600 opacity-70 cursor-not-allowed"
+      >
+        <ShieldCheck className="w-4 h-4" />
+        <span>Pagar {formatCLP(totalAmount)} con tarjeta</span>
+      </button>
+      <p className="text-[10px] text-amber-700 font-bold text-center">
+        Vista previa: este botón solo funciona en la cuenta del cliente.
+      </p>
+    </div>
+  ) : null;
+  const tituloTransferencia = conTarjeta
+    ? "¿Problemas con la tarjeta? Transfiere a estos datos y adjunta tu comprobante"
+    : "Realiza tu transferencia a estos datos";
+
   const handleSubmit = async () => {
     if (!receiptBase64) {
       toast.error("Por favor, sube un comprobante");
@@ -1191,9 +1225,11 @@ function PaymentView({ data, reservationId }: { data: any; reservationId: string
                 Haz clic en una cuota para ver su detalle · Haz clic en "Suma total" para el desglose completo
               </p>
 
+              {cajaTarjeta}
+
               {/* Bank Details */}
               <div className="bg-brand-50/40 border border-brand-100 rounded-2xl p-5 space-y-4">
-                <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wide">Realiza tu transferencia a estos datos</h4>
+                <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wide">{tituloTransferencia}</h4>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {[
@@ -1397,9 +1433,11 @@ function PaymentView({ data, reservationId }: { data: any; reservationId: string
             </div>
           </div>
 
+          {cajaTarjeta}
+
           {/* Bank Details */}
           <div className="bg-brand-50/40 border border-brand-100 rounded-2xl p-5 space-y-4">
-            <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wide">Realiza tu transferencia a estos datos</h4>
+            <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wide">{tituloTransferencia}</h4>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {[

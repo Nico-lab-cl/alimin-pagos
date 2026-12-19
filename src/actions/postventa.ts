@@ -39,6 +39,7 @@ import { esClienteDePrueba } from "@/lib/clientesPrueba";
 import { calculateCurrentMoraOwed, getMoraBreakdownText } from "@/lib/moraVigente";
 import { aplicarAprobacionComprobante } from "@/lib/aprobacionComprobante";
 import { sinAccesoAlProyecto } from "@/lib/accesoProyecto";
+import { tarjetaHabilitadaPara } from "@/lib/pasarela/habilitacion";
 
 const CACHE_TTL = 300; // 5 minutes
 
@@ -2672,6 +2673,8 @@ export async function getClientPOV(reservationId: string) {
         isUpToDate: penaltyAmount === 0 && !res.mora_frozen && res.mora_status !== "CONGELADO",
         dailyPenalty: activeDailyPenalty,
         upcomingInstallments,
+        // Si el cliente ve la opción de pagar con tarjeta (misma regla que su portal).
+        pagoConTarjeta: tarjetaHabilitadaPara(res.name, lot.number),
         documents,
         documentos,
         // La vista "como cliente" tiene que cruzar comprobante <-> cuota igual
