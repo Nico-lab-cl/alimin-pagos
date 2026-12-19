@@ -35,6 +35,7 @@ import { aplicarAprobacionComprobante } from "@/lib/aprobacionComprobante";
 import { registrarNotaDeSistema } from "@/lib/notasSistema";
 import { sinAccesoALaFicha } from "@/lib/accesoProyecto";
 import { esClienteDePrueba } from "@/lib/clientesPrueba";
+import { adjuntarComprobanteTarjeta } from "@/lib/pasarela/comprobanteTarjeta";
 import {
   ambienteBanchile,
   consultarSesion,
@@ -376,6 +377,11 @@ async function aplicarPagoAprobado(pagoId: string, sesion: SesionBanchile, orige
     return r;
   });
 
+  // El comprobante del banco (PDF) como archivo del pago: queda en Documentos
+  // y en "Tu comprobante". Si falla, el pago sigue igual y la conciliación lo
+  // reintenta.
+  await adjuntarComprobanteTarjeta(pagoId);
+
   const detalle = `${pesos(monto)} con ${datosBanco.medio_pago || "tarjeta"}${digitos ? ` terminada en ${digitos}` : ""}, autorización ${datosBanco.autorizacion || "-"}, referencia ${pago.referencia}`;
 
   // Si mientras el cliente pagaba se le aprobo otra cuota por otro lado, el
@@ -453,5 +459,27 @@ export async function conciliarPagosPendientes(ahora = new Date()) {
           : { estado: "ERROR_APLICANDO", motivo: "La aplicación se cortó a la mitad. El comprobante quedó en la bandeja para aprobarlo a mano." },
     });
   }
-  return { revisados: abiertos.length, trabados: trabados.length };
+
+  // Pagos con tarjeta que quedaron sin su comprobante PDF (anteriores a que se
+  // generara, o porque fallo al armarlo): se le arma ahora.
+  const conRecibo = await prisma.pagoPasarela.findMany({
+    where: { receipt_id: { not: null }, estado: { in: ["APROBADO", "ERROR_APLICANDO"] } },
+    select: { id: true, receipt_id: true },
+    orderBy: { created_at: "desc" },
+    take: 200,
+  });
+  const sinArchivo = conRecibo.length
+    ? await prisma.paymentReceipt.findMany({
+        where: { id: { in: conRecibo.map((p) => p.receipt_id!) }, receipt_url: RECEIPT_URL_TARJETA },
+        select: { id: true },
+        take: 20,
+      })
+    : [];
+  const ids = new Set(sinArchivo.map((r) => r.id));
+  let comprobantes = 0;
+  for (const p of conRecibo) {
+    if (ids.has(p.receipt_id!) && (await adjuntarComprobanteTarjeta(p.id))) comprobantes++;
+  }
+
+  return { revisados: abiertos.length, trabados: trabados.length, comprobantes };
 }
