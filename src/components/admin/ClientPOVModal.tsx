@@ -2,9 +2,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { getClientPOV, adjuntarComprobanteACuotaPagada } from "@/actions/postventa";
 import { uploadPaymentReceipt } from "@/actions/user";
+import { iniciarPagoConTarjeta } from "@/actions/pagosTarjeta";
 import { formatCLP, getDownloadFilename, downloadDocument, cn, formatInstallmentsLabel, comprobanteCubreCuota, urlReciboOficial } from "@/lib/utils";
 import { fechaDePagoComprobante } from "@/lib/receiptDocs";
-import { reglasDePago } from "@/lib/planDePago";
+import { reglasDePago, totalParaItems } from "@/lib/planDePago";
 import DocumentosCliente from "@/components/shared/DocumentosCliente";
 import { toast } from "sonner";
 import {
@@ -745,9 +746,21 @@ function PaymentView({ data, reservationId }: { data: any; reservationId: string
 
   const hasMoraOrPenalty = penaltyAmount > 0 || moraHistorica > 0;
 
-  // Pago con tarjeta: mismo recuadro que ve el cliente, solo de muestra. Desde
-  // acá no se puede pagar: el pago quedaría a nombre de la cuenta admin.
+  // Pago con tarjeta, igual que el cliente. Desde acá el servidor lo deja solo
+  // en fichas de prueba y lo registra a nombre del cliente de la ficha.
   const conTarjeta = !!data.pagoConTarjeta;
+  const [pagandoTarjeta, setPagandoTarjeta] = useState(false);
+  const handlePagarConTarjeta = async () => {
+    setPagandoTarjeta(true);
+    const { totalAmount: montoEsperado } = totalParaItems(data.upcomingInstallments, installmentsCount);
+    const r = await iniciarPagoConTarjeta({ reservationId, items: installmentsCount, montoEsperado });
+    if (r && "processUrl" in r && r.processUrl) {
+      window.location.href = r.processUrl;
+      return;
+    }
+    toast.error((r as any)?.error || "No pudimos iniciar el pago con tarjeta");
+    setPagandoTarjeta(false);
+  };
   const cajaTarjeta = conTarjeta ? (
     <div className="bg-white border-2 border-brand-600 rounded-2xl p-5 space-y-4 shadow-sm">
       <div className="flex items-start gap-3">
@@ -763,15 +776,24 @@ function PaymentView({ data, reservationId }: { data: any; reservationId: string
       </div>
       <button
         type="button"
-        disabled
-        title="Vista previa: el pago con tarjeta lo hace el cliente desde su cuenta"
-        className="w-full py-4 rounded-xl font-bold text-sm text-white flex items-center justify-center gap-2 shadow-sm bg-brand-600 opacity-70 cursor-not-allowed"
+        onClick={handlePagarConTarjeta}
+        disabled={pagandoTarjeta}
+        className="w-full py-4 rounded-xl font-bold text-sm text-white flex items-center justify-center gap-2 transition-all duration-300 shadow-sm bg-brand-600 hover:bg-brand-700 active:scale-[0.99] cursor-pointer disabled:opacity-60 disabled:cursor-wait"
       >
-        <ShieldCheck className="w-4 h-4" />
-        <span>Pagar {formatCLP(totalAmount)} con tarjeta</span>
+        {pagandoTarjeta ? (
+          <>
+            <Loader2 className="w-4 h-4 animate-spin" />
+            <span>Conectando con el banco...</span>
+          </>
+        ) : (
+          <>
+            <ShieldCheck className="w-4 h-4" />
+            <span>Pagar {formatCLP(totalAmount)} con tarjeta</span>
+          </>
+        )}
       </button>
       <p className="text-[10px] text-amber-700 font-bold text-center">
-        Vista previa: este botón solo funciona en la cuenta del cliente.
+        Vista previa: el pago se registra a nombre del cliente de esta ficha.
       </p>
     </div>
   ) : null;

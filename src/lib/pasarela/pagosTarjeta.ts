@@ -33,6 +33,8 @@ import { reglasDePago, totalParaItems } from "@/lib/planDePago";
 import { tarjetaHabilitadaPara } from "@/lib/pasarela/habilitacion";
 import { aplicarAprobacionComprobante } from "@/lib/aprobacionComprobante";
 import { registrarNotaDeSistema } from "@/lib/notasSistema";
+import { sinAccesoALaFicha } from "@/lib/accesoProyecto";
+import { esClienteDePrueba } from "@/lib/clientesPrueba";
 import {
   ambienteBanchile,
   consultarSesion,
@@ -98,6 +100,8 @@ const pesos = (n: number) => "$" + n.toLocaleString("es-CL");
 export async function iniciarPagoTarjeta(args: {
   userId: string;
   isAdmin: boolean;
+  /** Sesion del admin cuando paga desde la "Vista Cliente" (allowedProjects, email). */
+  admin?: { email?: string | null; name?: string | null; allowedProjects?: unknown } | null;
   reservationId: string;
   /** Items de upcomingInstallments elegidos (incluye la fila de mora historica). */
   items: number;
@@ -117,6 +121,16 @@ export async function iniciarPagoTarjeta(args: {
   if (!tarjetaHabilitadaPara(reserva.name, reserva.lot?.number)) {
     return { error: "El pago con tarjeta aún no está disponible para tu terreno" };
   }
+  // Desde la "Vista Cliente" del admin: solo fichas de prueba y del proyecto de
+  // la cuenta. El pago se calcula y se registra a nombre del cliente de la ficha.
+  if (args.isAdmin) {
+    if (await sinAccesoALaFicha(args.admin, reserva.id)) return { error: "No tienes acceso a este proyecto" };
+    if (!esClienteDePrueba(`${reserva.name} ${reserva.last_name || ""}`, reserva.lot?.number)) {
+      return { error: "Desde la vista previa solo se puede pagar en fichas de prueba" };
+    }
+  }
+  const usuarioCliente = args.isAdmin ? reserva.user_id : args.userId;
+  if (!usuarioCliente) return { error: "La ficha no tiene una cuenta de cliente asociada" };
   // Un comprobante esperando revision ya cubre las primeras cuotas: pagar con
   // tarjeta encima seria cobrar dos veces lo mismo.
   if (reserva.receipts.length > 0) {
@@ -142,8 +156,8 @@ export async function iniciarPagoTarjeta(args: {
   }
 
   // Monto calculado aca, con datos frescos (sin el cache de 5 minutos).
-  memoryCache.delete(`user_data_${args.userId}`);
-  const datos: any = await cargarTerrenosDelUsuario(args.userId);
+  memoryCache.delete(`user_data_${usuarioCliente}`);
+  const datos: any = await cargarTerrenosDelUsuario(usuarioCliente);
   const terreno = (datos?.lots || []).find((l: any) => l.reservationId === reserva.id);
   if (!terreno) return { error: "No pudimos calcular tu deuda. Recarga la página." };
   const cuotasPorPagar = terreno.upcomingInstallments || [];
@@ -169,7 +183,7 @@ export async function iniciarPagoTarjeta(args: {
     data: {
       ambiente,
       reservation_id: reserva.id,
-      user_id: args.userId,
+      user_id: usuarioCliente,
       referencia,
       monto_clp: totalAmount,
       cuotas,
@@ -179,7 +193,7 @@ export async function iniciarPagoTarjeta(args: {
     },
   });
 
-  const retorno = `${args.baseUrl}/user/pay/${reserva.id}/tarjeta/${intento.id}`;
+  const retorno = `${args.baseUrl}/user/pay/${reserva.id}/tarjeta/${intento.id}${args.isAdmin ? "?desde=admin" : ""}`;
   const descripcion =
     cuotas > 1
       ? `Cuotas ${primeraCuota} a ${primeraCuota + cuotas - 1} - Lote ${reserva.lot?.number ?? ""}`
@@ -210,6 +224,14 @@ export async function iniciarPagoTarjeta(args: {
       where: { id: intento.id },
       data: { estado: "PENDIENTE", request_id: sesion.requestId, process_url: sesion.processUrl },
     });
+    if (args.isAdmin) {
+      await registrarNotaDeSistema(
+        reserva.id,
+        `Pago con tarjeta iniciado desde la Vista Cliente del admin por ${args.admin?.email || "un administrador"}: ${pesos(totalAmount)}, ${descripcion}, referencia ${referencia}.`,
+        "PaymentReceipt",
+        { name: args.admin?.name ?? null, email: args.admin?.email ?? null }
+      ).catch(() => null);
+    }
     return { processUrl: sesion.processUrl };
   } catch (e: any) {
     console.error("[pasarela] no se pudo crear la sesion:", e?.message);

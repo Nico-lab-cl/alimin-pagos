@@ -28,8 +28,19 @@ type Pago = {
 const ESPERA_MS = 4000;
 const INTENTOS = 15;
 
-export default function ResultadoPagoTarjeta({ params }: { params: Promise<{ id: string; pagoId: string }> }) {
+export default function ResultadoPagoTarjeta({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string; pagoId: string }>;
+  searchParams: Promise<{ desde?: string }>;
+}) {
   const { id, pagoId } = use(params);
+  // Pago iniciado desde la "Vista Cliente" del admin: vuelve al admin.
+  const desdeAdmin = use(searchParams)?.desde === "admin";
+  const volver = desdeAdmin ? "/admin/clients" : "/user";
+  const textoVolver = desdeAdmin ? "Volver a Clientes" : "Volver a Mis Activos";
+  const reintentar = desdeAdmin ? "/admin/clients" : `/user/pay/${id}`;
   const [pago, setPago] = useState<Pago | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [agotado, setAgotado] = useState(false);
@@ -80,8 +91,8 @@ export default function ResultadoPagoTarjeta({ params }: { params: Promise<{ id:
         <XCircle className="w-12 h-12 text-red-600 mx-auto mb-6" />
         <h2 className="text-2xl font-extrabold text-slate-800 mb-3">No pudimos confirmar tu pago</h2>
         <p className="text-sm text-slate-500 max-w-sm mx-auto mb-8">{error}</p>
-        <Link href="/user" className="px-8 py-3 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-2">
-          Volver a Mis Activos <ArrowRight className="w-4 h-4" />
+        <Link href={volver} className="px-8 py-3 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-2">
+          {textoVolver} <ArrowRight className="w-4 h-4" />
         </Link>
       </Caja>
     );
@@ -119,8 +130,8 @@ export default function ResultadoPagoTarjeta({ params }: { params: Promise<{ id:
           {pago.ultimosDigitos ? ` terminada en ${pago.ultimosDigitos}` : ""}
           {pago.autorizacion ? ` · Autorización ${pago.autorizacion}` : ""}
         </p>
-        <Link href="/user" className="px-8 py-3 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-2">
-          Volver a Mis Activos <ArrowRight className="w-4 h-4" />
+        <Link href={volver} className="px-8 py-3 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-2">
+          {textoVolver} <ArrowRight className="w-4 h-4" />
         </Link>
       </Caja>
     );
@@ -135,8 +146,8 @@ export default function ResultadoPagoTarjeta({ params }: { params: Promise<{ id:
         <p className="text-sm text-slate-500 max-w-sm mx-auto mb-8">
           El banco aprobó tu pago de {formatCLP(pago.monto)}. Postventa lo terminará de registrar en tu cuenta durante el día; no necesitas volver a pagar.
         </p>
-        <Link href="/user" className="px-8 py-3 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-2">
-          Volver a Mis Activos <ArrowRight className="w-4 h-4" />
+        <Link href={volver} className="px-8 py-3 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-2">
+          {textoVolver} <ArrowRight className="w-4 h-4" />
         </Link>
       </Caja>
     );
@@ -151,8 +162,8 @@ export default function ResultadoPagoTarjeta({ params }: { params: Promise<{ id:
         <p className="text-sm text-slate-500 max-w-sm mx-auto mb-8">
           El banco todavía no confirma el resultado. Lo revisaremos automáticamente en los próximos minutos y verás el pago en tu cuenta apenas se apruebe. No vuelvas a pagar mientras tanto.
         </p>
-        <Link href="/user" className="px-8 py-3 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-2">
-          Volver a Mis Activos <ArrowRight className="w-4 h-4" />
+        <Link href={volver} className="px-8 py-3 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-2">
+          {textoVolver} <ArrowRight className="w-4 h-4" />
         </Link>
       </Caja>
     );
@@ -167,10 +178,10 @@ export default function ResultadoPagoTarjeta({ params }: { params: Promise<{ id:
       <p className="text-sm text-slate-500 max-w-sm mx-auto mb-2">No se hizo ningún cargo a tu tarjeta.</p>
       {pago.motivo && <p className="text-xs text-slate-400 max-w-sm mx-auto mb-8">Motivo: {pago.motivo}</p>}
       <div className="flex flex-wrap justify-center gap-3">
-        <Link href={`/user/pay/${id}`} className="px-6 py-3 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-2">
+        <Link href={reintentar} className="px-6 py-3 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-2">
           <RotateCcw className="w-4 h-4" /> Intentar de nuevo
         </Link>
-        <Link href={`/user/pay/${id}`} className="px-6 py-3 bg-white border border-slate-200 hover:border-slate-300 text-slate-700 rounded-xl text-xs font-bold inline-flex items-center gap-2">
+        <Link href={reintentar} className="px-6 py-3 bg-white border border-slate-200 hover:border-slate-300 text-slate-700 rounded-xl text-xs font-bold inline-flex items-center gap-2">
           Pagar por transferencia
         </Link>
       </div>

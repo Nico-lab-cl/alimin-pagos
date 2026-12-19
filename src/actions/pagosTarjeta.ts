@@ -35,6 +35,7 @@ export async function iniciarPagoConTarjeta(input: { reservationId: string; item
     return await iniciarPagoTarjeta({
       userId: user.id,
       isAdmin: user.role === "ADMIN",
+      admin: user.role === "ADMIN" ? { email: user.email, name: user.name, allowedProjects: user.allowedProjects } : null,
       reservationId: String(input.reservationId),
       items: Number(input.items),
       montoEsperado: Number(input.montoEsperado),
