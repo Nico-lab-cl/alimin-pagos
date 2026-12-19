@@ -221,8 +221,23 @@ export async function archivarFichaDuplicada(reservationId: string) {
 }
 
 /**
- * Approves a payment receipt.
+ * true si la cuenta admin NO puede operar sobre el proyecto `slug`.
+ *
+ * `allowedProjects` viene de `allowed_projects` en la sesión: null = acceso a
+ * todo; un arreglo de slugs = solo esos. Cualquier otra cosa (dato corrupto)
+ * se trata como sin acceso, para no abrir todo por un valor raro.
+ *
+ * Las acciones que reciben el id de un comprobante tienen que pasar por acá:
+ * la bandeja solo lista los proyectos de la cuenta, pero la acción se puede
+ * llamar con cualquier id.
  */
+function sinAccesoAlProyecto(user: any, slug: string | null | undefined): boolean {
+  const permitidos = user?.allowedProjects;
+  if (permitidos == null) return false;
+  if (!Array.isArray(permitidos)) return true;
+  return !slug || !permitidos.includes(slug);
+}
+
 /**
  * Mora vigente SOLO de la(s) cuota(s) que se estan pagando ahora mismo (no de
  * TODA la mora pendiente de la reserva). Se usa al registrar un pago manual
@@ -343,6 +358,9 @@ export async function approveReceipt(
     });
 
     if (!receipt) return { error: "Comprobante no encontrado" };
+    if (sinAccesoAlProyecto(user, receipt.reservation?.project?.slug)) {
+      return { error: "No tienes acceso a este proyecto" };
+    }
 
     const aplicado = await aplicarAprobacionComprobante(receiptId, datosReales, {
       id: user.id,
@@ -391,6 +409,9 @@ export async function approveReceiptAsInterestPayment(
     });
 
     if (!receipt) return { error: "Comprobante no encontrado" };
+    if (sinAccesoAlProyecto(adminUser, receipt.reservation?.project?.slug)) {
+      return { error: "No tienes acceso a este proyecto" };
+    }
     if (receipt.status !== "PENDING") return { error: "Este comprobante ya fue procesado" };
     if (receipt.scope !== "INSTALLMENT") return { error: "Solo se puede abonar a intereses un comprobante de cuota" };
 
@@ -572,11 +593,15 @@ export async function corregirRotuloComprobante(receiptId: string, destino: stri
             name: true,
             last_name: true,
             lot: { select: { number: true, cuotas: true } },
+            project: { select: { slug: true } },
           },
         },
       },
     });
     if (!receipt) return { error: "Comprobante no encontrado" };
+    if (sinAccesoAlProyecto(adminUser, receipt.reservation?.project?.slug)) {
+      return { error: "No tienes acceso a este proyecto" };
+    }
     if (receipt.scope !== "INSTALLMENT") {
       return { error: "Solo los comprobantes de cuota llevan número de cuota" };
     }
@@ -669,12 +694,20 @@ export async function rejectReceipt(receiptId: string, reason: string) {
   try {
     const receipt = await prisma.paymentReceipt.findUnique({
       where: { id: receiptId },
-      include: { 
+      include: {
         reservation: {
-          include: { user: { select: { fcm_token: true } } }
-        } 
+          include: {
+            user: { select: { fcm_token: true } },
+            project: { select: { slug: true } },
+          }
+        }
       },
     });
+
+    if (!receipt) return { error: "Comprobante no encontrado" };
+    if (sinAccesoAlProyecto(user, receipt.reservation?.project?.slug)) {
+      return { error: "No tienes acceso a este proyecto" };
+    }
 
     await prisma.paymentReceipt.update({
       where: { id: receiptId },
@@ -3124,10 +3157,13 @@ export async function deletePaymentReceipt(receiptId: string) {
   try {
     const receipt = await prisma.paymentReceipt.findUnique({
       where: { id: receiptId },
-      include: { reservation: true },
+      include: { reservation: { include: { project: { select: { slug: true } } } } },
     });
 
     if (!receipt) return { error: "Comprobante no encontrado" };
+    if (sinAccesoAlProyecto(user, receipt.reservation?.project?.slug)) {
+      return { error: "No tienes acceso a este proyecto" };
+    }
 
     const wasApproved = receipt.status === "APPROVED";
 
