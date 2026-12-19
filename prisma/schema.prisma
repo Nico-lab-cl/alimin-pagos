@@ -682,3 +682,42 @@ model AnexoFirma {
   @@map("anexo_firmas")
   @@schema("pagos")
 }
+
+/// Intento de pago con tarjeta por Banchile Pagos (migracion 20). Sin
+/// relaciones de Prisma a proposito: si la tabla aun no existe, el resto del
+/// portal no la toca. Ver src/lib/pasarela/.
+model PagoPasarela {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  proveedor          String    @default("BANCHILE") @db.VarChar(20)
+  /// "pruebas" o "produccion", segun las credenciales con que se creo.
+  ambiente           String    @db.VarChar(20)
+  reservation_id     String    @db.Uuid
+  user_id            String?   @db.Uuid
+  referencia         String    @unique @db.VarChar(32)
+  request_id         Int?
+  process_url        String?
+  monto_clp          Int
+  cuotas             Int
+  primera_cuota      Int?
+  /// CREADA, PENDIENTE, APLICANDO, APROBADO, RECHAZADO, ERROR_APLICANDO
+  estado             String    @db.VarChar(20)
+  estado_banco       String?   @db.VarChar(30)
+  motivo             String?
+  internal_reference BigInt?
+  autorizacion       String?   @db.VarChar(30)
+  medio_pago         String?   @db.VarChar(60)
+  ultimos_digitos    String?   @db.VarChar(4)
+  pagado_en          DateTime? @db.Timestamptz(6)
+  receipt_id         String?   @unique @db.Uuid
+  respuesta          Json?
+  ultima_consulta_en DateTime? @db.Timestamptz(6)
+  expira_en          DateTime? @db.Timestamptz(6)
+  created_at         DateTime? @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime? @default(now()) @updatedAt @db.Timestamptz(6)
+
+  @@unique([ambiente, request_id], map: "uq_pagos_pasarela_request")
+  @@index([reservation_id], map: "idx_pagos_pasarela_reserva")
+  @@index([estado], map: "idx_pagos_pasarela_estado")
+  @@map("pagos_pasarela")
+  @@schema("pagos")
+}

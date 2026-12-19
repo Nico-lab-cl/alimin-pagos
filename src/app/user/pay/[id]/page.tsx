@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState, use } from "react";
 import { getUserLots, uploadPaymentReceipt } from "@/actions/user";
+import { iniciarPagoConTarjeta } from "@/actions/pagosTarjeta";
 import { formatCLP, cn, formatInstallmentsLabel } from "@/lib/utils";
 import { reglasDePago, totalParaItems } from "@/lib/planDePago";
 import { 
@@ -32,6 +33,7 @@ export default function PaymentPage({ params }: { params: Promise<{ id: string }
   const [lot, setLot] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
+  const [pagandoTarjeta, setPagandoTarjeta] = useState(false);
   const [success, setSuccess] = useState(false);
 
   const [installmentsCount, setInstallmentsCount] = useState(1);
@@ -187,6 +189,21 @@ export default function PaymentPage({ params }: { params: Promise<{ id: string }
     setUploading(false);
   };
 
+  // Pago con tarjeta (Banchile). El monto lo vuelve a calcular el servidor; si
+  // no coincide con el de la pantalla, no se cobra y se pide recargar.
+  const handlePagarConTarjeta = async () => {
+    if (!lot) return;
+    setPagandoTarjeta(true);
+    const { totalAmount: montoEsperado } = totalParaItems(lot.upcomingInstallments, installmentsCount);
+    const r = await iniciarPagoConTarjeta({ reservationId: id, items: installmentsCount, montoEsperado });
+    if (r && "processUrl" in r && r.processUrl) {
+      window.location.href = r.processUrl;
+      return;
+    }
+    toast.error((r as any)?.error || "No pudimos iniciar el pago con tarjeta");
+    setPagandoTarjeta(false);
+  };
+
   const formatDateMockup = (dateInput: any) => {
     if (!dateInput) return "—";
     const date = new Date(dateInput);
@@ -261,6 +278,41 @@ export default function PaymentPage({ params }: { params: Promise<{ id: string }
   const bankEmail = lot.bank?.email || "inmobiliaria@aliminspa.cl";
 
   const hasMoraOrPenalty = penaltyAmount > 0 || moraHistorica > 0;
+  const conTarjeta = !!lot.pagoConTarjeta;
+
+  const cajaTarjeta = conTarjeta ? (
+    <div className="bg-white border-2 border-brand-600 rounded-2xl p-5 space-y-4 shadow-sm">
+      <div className="flex items-start gap-3">
+        <div className="w-10 h-10 rounded-xl bg-brand-50 flex items-center justify-center text-brand-600 border border-brand-100 shrink-0">
+          <CreditCard className="w-5 h-5" />
+        </div>
+        <div>
+          <h4 className="text-sm font-bold text-slate-800">Paga con tarjeta de crédito o débito</h4>
+          <p className="text-xs text-slate-500 font-medium mt-0.5">
+            Pago seguro en Banchile Pagos. Se confirma al instante y tu recibo queda en Documentos.
+          </p>
+        </div>
+      </div>
+      <button
+        type="button"
+        onClick={handlePagarConTarjeta}
+        disabled={pagandoTarjeta}
+        className="w-full py-4 rounded-xl font-bold text-sm text-white flex items-center justify-center gap-2 transition-all duration-300 shadow-sm bg-brand-600 hover:bg-brand-700 active:scale-[0.99] cursor-pointer disabled:opacity-60 disabled:cursor-wait"
+      >
+        {pagandoTarjeta ? (
+          <>
+            <Loader2 className="w-4 h-4 animate-spin" />
+            <span>Conectando con el banco...</span>
+          </>
+        ) : (
+          <>
+            <ShieldCheck className="w-4 h-4" />
+            <span>Pagar {formatCLP(totalAmount)} con tarjeta</span>
+          </>
+        )}
+      </button>
+    </div>
+  ) : null;
 
   return (
     <div className={hasMoraOrPenalty ? "max-w-7xl mx-auto space-y-6 animate-fade-in" : "max-w-4xl mx-auto space-y-6 animate-fade-in"}>
@@ -650,9 +702,13 @@ export default function PaymentPage({ params }: { params: Promise<{ id: string }
                 Haz clic en una cuota para ver su detalle · Haz clic en "Suma total" para el desglose completo
               </p>
 
+              {cajaTarjeta}
+
               {/* Bank Transfer Box */}
               <div className="bg-brand-50/40 border border-brand-100 rounded-2xl p-5 space-y-4">
-                <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wide">Realiza tu transferencia a estos datos</h4>
+                <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wide">
+                  {conTarjeta ? "¿Problemas con la tarjeta? Transfiere a estos datos y adjunta tu comprobante" : "Realiza tu transferencia a estos datos"}
+                </h4>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {[
@@ -854,9 +910,13 @@ export default function PaymentPage({ params }: { params: Promise<{ id: string }
             </div>
           </div>
 
+          {cajaTarjeta}
+
           {/* Bank Transfer Box */}
           <div className="bg-brand-50/40 border border-brand-100 rounded-2xl p-5 space-y-4">
-            <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wide">Realiza tu transferencia a estos datos</h4>
+            <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wide">
+              {conTarjeta ? "¿Problemas con la tarjeta? Transfiere a estos datos y adjunta tu comprobante" : "Realiza tu transferencia a estos datos"}
+            </h4>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {[

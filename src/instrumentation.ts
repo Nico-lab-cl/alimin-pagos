@@ -7,5 +7,7 @@ export async function register() {
     iniciarProgramadorCorreos();
     const { iniciarProgramadorAvisosCuota } = await import("./lib/programadorAvisosCuota");
     iniciarProgramadorAvisosCuota();
+    const { iniciarProgramadorPasarela } = await import("./lib/programadorPasarela");
+    iniciarProgramadorPasarela();
   }
 }

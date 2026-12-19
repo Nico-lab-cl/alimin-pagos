@@ -15,6 +15,7 @@ import {
 import { memoryCache } from "@/lib/cache";
 import { construirDocumentosCliente } from "@/lib/documentosCliente";
 import { filtroReservasDelUsuario } from "@/lib/coTitulares";
+import { tarjetaHabilitadaPara } from "@/lib/pasarela/habilitacion";
 
 /**
  * Terrenos de un cliente con su saldo, cuotas, mora y documentos: lo que ve en
@@ -493,6 +494,9 @@ export async function cargarTerrenosDelUsuario(userId: string) {
         isUpToDate: penaltyAmount === 0 && !res.mora_frozen && res.mora_status !== "CONGELADO",
         dailyPenalty: res.daily_penalty ?? project.daily_penalty_amount ?? 10000,
         upcomingInstallments,
+        // Si se le ofrece pagar con tarjeta (Banchile). Mientras se prueba, solo
+        // a fichas de prueba: ver tarjetaHabilitadaPara.
+        pagoConTarjeta: tarjetaHabilitadaPara(res.name, lot.number),
         documents,
         documentos,
         receipts: res.receipts.map((r: any) => ({

@@ -311,7 +311,8 @@ export function fechaDePagoComprobante(
  * recibo oficial que emite Alimin, no este archivo.
  */
 export function receiptHasFile(receiptUrl?: string | null): boolean {
-  if (!receiptUrl || ["LEGACY_SYNC", "CONDONACION_ADMIN", "SIN_RESPALDO"].includes(receiptUrl)) {
+  // PASARELA_BANCHILE: pago con tarjeta, lo respalda el banco y no hay archivo.
+  if (!receiptUrl || ["LEGACY_SYNC", "CONDONACION_ADMIN", "SIN_RESPALDO", "PASARELA_BANCHILE"].includes(receiptUrl)) {
     return false;
   }
   // Una data-URL sin nada después de la coma es un archivo de 0 bytes: el

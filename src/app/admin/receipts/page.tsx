@@ -784,6 +784,14 @@ export default function ReceiptsPage() {
                     <span className="md:hidden block text-[9px] font-bold text-slate-400 uppercase tracking-wider mb-1">Cliente:</span>
                     <div className="font-bold text-slate-800 text-sm leading-tight">{clientName}</div>
                     <div className="text-slate-400 text-xs mt-0.5 font-medium">{clientRut}</div>
+                    {receipt.pagoTarjeta && (
+                      <span
+                        className="inline-block mt-1 bg-brand-50 text-brand-700 text-[9px] font-extrabold px-2 py-0.5 rounded-md border border-brand-100 uppercase tracking-wider"
+                        title={`Banchile Pagos · ref. ${receipt.pagoTarjeta.referencia}${receipt.pagoTarjeta.autorizacion ? ` · aut. ${receipt.pagoTarjeta.autorizacion}` : ""}`}
+                      >
+                        Pagado con tarjeta{receipt.pagoTarjeta.ambiente === "pruebas" ? " (prueba)" : ""}
+                      </span>
+                    )}
                   </div>
 
                   {/* Column 2: Proyecto y Lote */}
@@ -1076,6 +1084,21 @@ export default function ReceiptsPage() {
                   <span className="text-slate-800 block text-sm">{`${selectedReceipt.reservation?.name || ""} ${selectedReceipt.reservation?.last_name || ""}`.trim()}</span>
                   <span className="text-slate-400 text-xs mt-0.5 block">{selectedReceipt.reservation?.rut || "Sin RUT"}</span>
                 </div>
+                {selectedReceipt.pagoTarjeta && (
+                  <div className="col-span-2 bg-brand-50 border border-brand-100 rounded-lg px-3 py-2 text-brand-800">
+                    <span className="block text-[10px] font-bold uppercase tracking-wider mb-0.5">
+                      Pagado con tarjeta · Banchile Pagos{selectedReceipt.pagoTarjeta.ambiente === "pruebas" ? " (ambiente de pruebas, sin cobro real)" : ""}
+                    </span>
+                    <span className="block text-xs">
+                      Referencia {selectedReceipt.pagoTarjeta.referencia}
+                      {selectedReceipt.pagoTarjeta.autorizacion ? ` · Autorización ${selectedReceipt.pagoTarjeta.autorizacion}` : ""}
+                      {selectedReceipt.pagoTarjeta.ultimosDigitos ? ` · Tarjeta ****${selectedReceipt.pagoTarjeta.ultimosDigitos}` : ""}
+                    </span>
+                    {selectedReceipt.status === "PENDING" && selectedReceipt.pagoTarjeta.motivo && (
+                      <span className="block text-xs mt-1 text-amber-800">{selectedReceipt.pagoTarjeta.motivo}</span>
+                    )}
+                  </div>
+                )}
                 <div>
                   <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Contacto</span>
                   <span className="text-slate-600 block truncate">{selectedReceipt.reservation?.email || "Sin Email"}</span>

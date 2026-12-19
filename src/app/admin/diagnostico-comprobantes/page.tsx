@@ -95,7 +95,7 @@ export default async function DiagnosticoComprobantesPage() {
     SELECT pr.id::text AS id,
            (pr.receipt_url IS NOT NULL
             AND length(pr.receipt_url) > 0
-            AND pr.receipt_url NOT IN ('LEGACY_SYNC', 'CONDONACION_ADMIN', 'SIN_RESPALDO')) AS tiene_archivo
+            AND pr.receipt_url NOT IN ('LEGACY_SYNC', 'CONDONACION_ADMIN', 'SIN_RESPALDO', 'PASARELA_BANCHILE')) AS tiene_archivo
     FROM pagos.payment_receipts pr
   `;
   for (const f of filasArchivo) archivoPorComprobante.set(f.id, f.tiene_archivo);
