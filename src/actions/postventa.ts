@@ -38,6 +38,7 @@ import { faltantesParaContrato, rutConPuntos } from "@/lib/clienteContrato";
 import { esClienteDePrueba } from "@/lib/clientesPrueba";
 import { calculateCurrentMoraOwed, getMoraBreakdownText } from "@/lib/moraVigente";
 import { aplicarAprobacionComprobante } from "@/lib/aprobacionComprobante";
+import { sinAccesoAlProyecto } from "@/lib/accesoProyecto";
 
 const CACHE_TTL = 300; // 5 minutes
 
@@ -218,24 +219,6 @@ export async function archivarFichaDuplicada(reservationId: string) {
     console.error("Error archivando ficha duplicada:", error);
     return { error: "Error al archivar la ficha" };
   }
-}
-
-/**
- * true si la cuenta admin NO puede operar sobre el proyecto `slug`.
- *
- * `allowedProjects` viene de `allowed_projects` en la sesión: null = acceso a
- * todo; un arreglo de slugs = solo esos. Cualquier otra cosa (dato corrupto)
- * se trata como sin acceso, para no abrir todo por un valor raro.
- *
- * Las acciones que reciben el id de un comprobante tienen que pasar por acá:
- * la bandeja solo lista los proyectos de la cuenta, pero la acción se puede
- * llamar con cualquier id.
- */
-function sinAccesoAlProyecto(user: any, slug: string | null | undefined): boolean {
-  const permitidos = user?.allowedProjects;
-  if (permitidos == null) return false;
-  if (!Array.isArray(permitidos)) return true;
-  return !slug || !permitidos.includes(slug);
 }
 
 /**

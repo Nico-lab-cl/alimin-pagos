@@ -12,6 +12,7 @@ import {
   receiptHasFile,
   fechaDePagoComprobante,
 } from "@/lib/receiptDocs";
+import { sinAccesoALaFicha } from "@/lib/accesoProyecto";
 
 /**
  * Uploads a document associated with a reservation.
@@ -35,6 +36,9 @@ export async function uploadDocument({
   if (!session?.user || user?.role !== "ADMIN") {
     console.error("[ACTION] uploadDocument Unauthorized");
     return { error: "No autorizado" };
+  }
+  if (await sinAccesoALaFicha(user, reservationId)) {
+    return { error: "No tienes acceso a este proyecto" };
   }
 
   try {
@@ -68,7 +72,15 @@ export async function uploadDocument({
  */
 export async function getReservationDocuments(reservationId: string) {
   const session = await auth();
-  if (!session?.user) return { error: "No autorizado", documents: [] };
+  const user = session?.user as any;
+  // Lista los documentos de cualquier ficha: solo postventa (de ese proyecto)
+  // y legal. El cliente ve los suyos por cargarTerrenosDelUsuario.
+  if (!session?.user || (user?.role !== "ADMIN" && user?.role !== "LEGAL")) {
+    return { error: "No autorizado", documents: [] };
+  }
+  if (await sinAccesoALaFicha(user, reservationId)) {
+    return { error: "No tienes acceso a este proyecto", documents: [] };
+  }
 
   try {
     const documents = await prisma.reservationDocument.findMany({
@@ -184,6 +196,9 @@ export async function deleteDocument(documentId: string) {
     });
 
     if (tableDoc) {
+      if (await sinAccesoALaFicha(user, tableDoc.reservation_id)) {
+      return { error: "No tienes acceso a este proyecto" };
+      }
       await prisma.reservationDocument.delete({ where: { id: documentId } });
       await logSystemNote(tableDoc.reservation_id, `Documento eliminado: "${tableDoc.name}".`, "ReservationDocument");
 
@@ -232,6 +247,9 @@ export async function deleteLegacyDocument(reservationId: string, docName: strin
   const user = session?.user as any;
   if (!session?.user || user?.role !== "ADMIN") {
     return { error: "No autorizado" };
+  }
+  if (await sinAccesoALaFicha(user, reservationId)) {
+    return { error: "No tienes acceso a este proyecto" };
   }
 
   try {
@@ -317,6 +335,9 @@ export async function quitarArchivoComprobante(receiptId: string) {
       },
     });
     if (!receipt) return { error: "Comprobante no encontrado" };
+    if (await sinAccesoALaFicha(user, receipt.reservation_id)) {
+      return { error: "No tienes acceso a este proyecto" };
+    }
     if (!receiptHasFile(receipt.receipt_url)) {
       return { error: "Este pago no tiene ningún archivo adjunto" };
     }
@@ -384,6 +405,9 @@ export async function ocultarReciboOficial(receiptId: string, motivo?: string) {
     });
 
     if (!receipt) return { error: "Comprobante no encontrado" };
+    if (await sinAccesoALaFicha(user, receipt.reservation_id)) {
+      return { error: "No tienes acceso a este proyecto" };
+    }
 
     await prisma.paymentReceipt.update({
       where: { id: receiptId },
