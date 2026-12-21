@@ -14,6 +14,7 @@ import { toast } from "sonner";
 import { useSearch } from "@/context/SearchContext";
 import ClientDetailView from "@/components/admin/ClientDetailView";
 import { esClienteDePrueba } from "@/lib/clientesPrueba";
+import { coincideBusquedaCliente } from "@/lib/busquedaCliente";
 import { tipoDeMora } from "@/lib/moraTipo";
 
 export default function ClientsPage() {
@@ -361,11 +362,7 @@ export default function ClientsPage() {
 
   const filteredClients = rawClients.filter((c: any) => {
     const isTestClient = isTest(c);
-    const matchesSearch = !search ||
-      c.clientName?.toLowerCase().includes(search.toLowerCase()) ||
-      c.clientEmail?.toLowerCase().includes(search.toLowerCase()) ||
-      c.rut?.toLowerCase().includes(search.toLowerCase()) ||
-      c.lotNumber?.toString().toUpperCase().includes(search.toUpperCase());
+    const matchesSearch = coincideBusquedaCliente(c, search);
 
     if (selectedStage === "PRUEBAS") {
       if (!isTestClient) return false;
@@ -489,7 +486,7 @@ export default function ClientsPage() {
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#64748B]/50" />
             <input
               type="text"
-              placeholder="Filtrar por nombre o RUT..."
+              placeholder="Buscar por nombre, RUT o N° de lote..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="w-full pl-9 pr-4 py-2 bg-white border border-[#E2E8F0] rounded-lg text-sm focus:border-brand-600 focus:ring-2 focus:ring-brand-600/10 focus:outline-none transition-all placeholder:text-[#64748B]/40 text-[#191c1e]"

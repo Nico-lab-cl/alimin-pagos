@@ -35,6 +35,7 @@ import { signOut, useSession } from "next-auth/react";
 import { SearchProvider, useSearch } from "@/context/SearchContext";
 import { getFullPostventaData, getAdminProjects } from "@/actions/postventa";
 import { cn } from "@/lib/utils";
+import { coincideBusquedaCliente } from "@/lib/busquedaCliente";
 import { toast } from "sonner";
 import LogoAlimin from "@/components/shared/LogoAlimin";
 import AsistentePostventa from "@/components/admin/AsistentePostventa";
@@ -138,12 +139,7 @@ function AdminLayoutContent({ children }: { children: React.ReactNode }) {
       setSearchResults([]);
       return;
     }
-    const term = search.toLowerCase();
-    const filtered = allClients.filter(c => 
-      c.clientName?.toLowerCase().includes(term) ||
-      c.rut?.toLowerCase().includes(term) ||
-      c.clientEmail?.toLowerCase().includes(term)
-    ).slice(0, 8);
+    const filtered = allClients.filter(c => coincideBusquedaCliente(c, search)).slice(0, 8);
     setSearchResults(filtered);
   }, [search, allClients]);
 
