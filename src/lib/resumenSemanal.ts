@@ -16,13 +16,15 @@
  *    cliente subio al portal y postventa aprobo.
  *  - Al dia / en mora usa las mismas etiquetas de la lista de clientes:
  *    "En Mora" es mora; "Al Dia", "Aviso Proximo" y "Dias de Gracia" son al dia.
- *    Contado/pagado completo, Congelado y fichas duplicadas no entran en la base.
+ *    Contado/pagado completo, Congelado, fichas duplicadas y fichas de prueba
+ *    (esClienteDePrueba) no entran en la base ni en los pagos.
  *    Es una foto del momento del envio, no del domingo.
  */
 
 import { prisma } from "@/lib/prisma";
 import { computePostventaData } from "@/lib/postventaData";
 import { esAlContado } from "@/lib/utils";
+import { esClienteDePrueba } from "@/lib/clientesPrueba";
 
 /** Grupo de WhatsApp de cada proyecto. No es secreto: es a donde va el resumen. */
 export const GRUPO_RESUMEN: Record<string, string> = {
@@ -140,7 +142,7 @@ export async function calcularResumen(slug: string, semana: Semana): Promise<Res
   const project = await prisma.project.findUnique({ where: { slug }, select: { id: true, name: true } });
   if (!project) throw new Error(`Proyecto ${slug} no existe`);
 
-  const filasCuota = await prisma.financialLedger.findMany({
+  const filasLedger = await prisma.financialLedger.findMany({
     where: {
       category: "CUOTA",
       created_at: { gte: semana.desde, lt: semana.hasta },
@@ -149,8 +151,17 @@ export async function calcularResumen(slug: string, semana: Semana): Promise<Res
         NOT: [{ email: TEST_EMAIL }, { user: { is: { email: TEST_EMAIL } } }],
       },
     },
-    select: { amount_clp: true, description: true },
+    select: {
+      amount_clp: true,
+      description: true,
+      reservation: { select: { name: true, last_name: true, lot: { select: { number: true } } } },
+    },
   });
+  // Fuera tambien las fichas de prueba ("Prueba" en el nombre o lote PRUEBA-…),
+  // la misma regla que las saca de la lista de clientes.
+  const filasCuota = filasLedger.filter(
+    (f) => !esClienteDePrueba(`${f.reservation?.name || ""} ${f.reservation?.last_name || ""}`, f.reservation?.lot?.number)
+  );
 
   let pagosPortal = 0;
   let pagosManuales = 0;
@@ -169,7 +180,8 @@ export async function calcularResumen(slug: string, semana: Semana): Promise<Res
       !c.isGhostDuplicate &&
       !esAlContado(c) &&
       ["OK", "UPCOMING", "GRACE", "LATE"].includes(c.status) &&
-      (c.clientEmail || "").toLowerCase() !== TEST_EMAIL
+      (c.clientEmail || "").toLowerCase() !== TEST_EMAIL &&
+      !esClienteDePrueba(c.clientName, c.lotNumber)
   );
   const enMora = base.filter((c) => c.status === "LATE").length;
 
