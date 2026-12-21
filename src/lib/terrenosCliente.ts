@@ -15,7 +15,7 @@ import {
 import { memoryCache } from "@/lib/cache";
 import { construirDocumentosCliente } from "@/lib/documentosCliente";
 import { filtroReservasDelUsuario } from "@/lib/coTitulares";
-import { tarjetaHabilitadaPara } from "@/lib/pasarela/habilitacion";
+import { montoMaximoTarjeta, tarjetaHabilitadaPara } from "@/lib/pasarela/habilitacion";
 
 /**
  * Terrenos de un cliente con su saldo, cuotas, mora y documentos: lo que ve en
@@ -497,6 +497,7 @@ export async function cargarTerrenosDelUsuario(userId: string) {
         // Si se le ofrece pagar con tarjeta (Banchile). Mientras se prueba, solo
         // a fichas de prueba: ver tarjetaHabilitadaPara.
         pagoConTarjeta: tarjetaHabilitadaPara(res.name, lot.number),
+        topeTarjeta: montoMaximoTarjeta(),
         documents,
         documentos,
         receipts: res.receipts.map((r: any) => ({

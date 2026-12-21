@@ -30,7 +30,7 @@ import { memoryCache } from "@/lib/cache";
 import { filtroReservasDelUsuario } from "@/lib/coTitulares";
 import { cargarTerrenosDelUsuario } from "@/lib/terrenosCliente";
 import { reglasDePago, totalParaItems } from "@/lib/planDePago";
-import { tarjetaHabilitadaPara } from "@/lib/pasarela/habilitacion";
+import { montoMaximoTarjeta, tarjetaHabilitadaPara } from "@/lib/pasarela/habilitacion";
 import { aplicarAprobacionComprobante } from "@/lib/aprobacionComprobante";
 import { registrarNotaDeSistema } from "@/lib/notasSistema";
 import { sinAccesoALaFicha } from "@/lib/accesoProyecto";
@@ -173,6 +173,10 @@ export async function iniciarPagoTarjeta(args: {
   const cuotas = Math.max(1, reales.length);
   const primeraCuota = reales[0]?.number ?? (reserva.installments_paid || 0) + 1;
   if (!Number.isInteger(totalAmount) || totalAmount <= 0) return { error: "El monto a pagar no es válido" };
+  const tope = montoMaximoTarjeta();
+  if (tope && totalAmount > tope) {
+    return { error: `Con tarjeta se puede pagar hasta ${pesos(tope)} por vez. Elige menos cuotas o paga por transferencia.` };
+  }
   if (totalAmount !== args.montoEsperado) {
     return { error: `El monto cambió a ${pesos(totalAmount)} (la mora suma cada día). Recarga la página y vuelve a intentarlo.` };
   }

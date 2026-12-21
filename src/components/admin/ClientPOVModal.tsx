@@ -430,11 +430,6 @@ function PaymentView({ data, reservationId }: { data: any; reservationId: string
       tarjeta={{
         onPagar: handlePagarConTarjeta,
         pagando: pagandoTarjeta,
-        nota: (
-          <p className="text-[11.5px] text-amber-700 font-bold text-center">
-            Vista previa: el pago se registra a nombre del cliente de esta ficha.
-          </p>
-        ),
       }}
       comprobante={{
         cargado: !!receiptBase64,

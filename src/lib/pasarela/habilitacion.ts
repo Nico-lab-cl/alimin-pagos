@@ -18,3 +18,14 @@ export function tarjetaHabilitadaPara(nombreCliente?: string | null, lote?: stri
   if (modo === "todos") return true;
   return esClienteDePrueba(nombreCliente, lote);
 }
+
+/**
+ * Monto máximo de un pago con tarjeta (BANCHILE_MONTO_MAXIMO, en pesos).
+ * Sin la variable no hay tope. Con tope, el selector de cuotas no ofrece
+ * montos mayores cuando el cliente puede pagar con tarjeta, y el servidor
+ * rechaza crear una sesión por más que eso.
+ */
+export function montoMaximoTarjeta(): number | null {
+  const n = Number(String(process.env.BANCHILE_MONTO_MAXIMO || "").replace(/[.\s$]/g, ""));
+  return Number.isInteger(n) && n > 0 ? n : null;
+}

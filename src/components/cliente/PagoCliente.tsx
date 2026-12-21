@@ -10,6 +10,8 @@ import {
   Info,
   Loader2,
   Lock,
+  Minus,
+  Plus,
   ShieldCheck,
   Upload,
 } from "lucide-react";
@@ -18,6 +20,7 @@ import { formatCLP, formatInstallmentsLabel, cn } from "@/lib/utils";
 import { reglasDePago, totalParaItems } from "@/lib/planDePago";
 import { claseBoton, CuadroIcono, Encabezado, Etiqueta, fechaCorta, Pastilla, Subtitulo, Tarjeta } from "./ui";
 import type { Destino } from "./InicioCliente";
+import { MarcasTarjeta } from "./MarcasTarjeta";
 
 /**
  * Pantalla de pago del cliente con el diseño de la app movil (Pagar de
@@ -123,30 +126,31 @@ export default function PagoCliente({
   const bankEmail = lot.bank?.email || "inmobiliaria@aliminspa.cl";
 
   // Opciones del selector: las mismas que tenia cada variante de la pantalla.
-  // Con mora se puede llegar hasta la ultima cuota y la etiqueta lleva el total;
-  // sin mora, hasta 12 cuotas y la etiqueta lleva la suma de las cuotas.
-  const opciones = hasMoraOrPenalty
-    ? Array.from({ length: maxInstallmentsCount - mandatoryCount + 1 }, (_, i) => {
-        const q = mandatoryCount + i;
-        const sel = lot.upcomingInstallments?.slice(0, q) || [];
-        const reales = sel.filter((c: any) => c.number > 0);
-        const realBase = reales.reduce((acc: number, c: any) => acc + (c.baseAmount || c.amount), 0);
-        const realPenalty = reales.reduce((acc: number, c: any) => acc + (c.penaltyAmount || 0), 0);
-        const hist = sel.find((c: any) => c.number === 0 || c.isHistorical);
-        const histMora = hist ? hist.penaltyAmount || hist.amount || 0 : 0;
-        const total = realBase + realPenalty + histMora;
-        // Se nombra QUÉ cuota se está pagando y de qué mes, no solo cuántas.
-        const label = formatInstallmentsLabel(reales) || `${reales.length} ${reales.length === 1 ? "Cuota" : "Cuotas"}`;
-        return { q, texto: `${label} — ${formatCLP(total)}${histMora > 0 ? " (incl. mora histórica)" : ""}` };
-      })
-    : Array.from({ length: Math.min(12, lot.upcomingInstallments?.length || 1) - mandatoryCount + 1 }, (_, i) => {
-        const q = mandatoryCount + i;
-        const sel = lot.upcomingInstallments?.slice(0, q) || [];
-        const reales = sel.filter((c: any) => c.number > 0);
-        const base = reales.reduce((acc: number, c: any) => acc + (c.baseAmount || c.amount), 0);
-        const label = formatInstallmentsLabel(reales) || (reales.length === 1 ? "1 Cuota" : `${reales.length} Cuotas`);
-        return { q, texto: `${label} (${formatCLP(base)})` };
-      });
+  // Con mora se puede llegar hasta la ultima cuota; sin mora, hasta 12.
+  const hastaOpciones = hasMoraOrPenalty ? maxInstallmentsCount : Math.min(12, lot.upcomingInstallments?.length || 1);
+  const todasLasOpciones = Array.from({ length: Math.max(1, hastaOpciones - mandatoryCount + 1) }, (_, i) => {
+    const q = mandatoryCount + i;
+    const sel = lot.upcomingInstallments?.slice(0, q) || [];
+    const reales = sel.filter((c: any) => c.number > 0);
+    const total = totalParaItems(lot.upcomingInstallments, q).totalAmount;
+    const label = formatInstallmentsLabel(reales) || `${reales.length} ${reales.length === 1 ? "Cuota" : "Cuotas"}`;
+    return { q, cuotas: reales.length, total, label };
+  });
+  // Tope por pago con tarjeta (BANCHILE_MONTO_MAXIMO). Con tope, no se ofrecen
+  // montos mayores; el minimo obligatorio siempre queda, aunque lo supere
+  // (en ese caso se paga por transferencia).
+  const tope: number | null = conTarjeta && lot.topeTarjeta ? Number(lot.topeTarjeta) : null;
+  const opciones = tope ? todasLasOpciones.filter((o) => o.q === mandatoryCount || o.total <= tope) : todasLasOpciones;
+  const minimoSuperaTope = !!tope && minimo.totalAmount > tope;
+  const ultimaOpcion = opciones[opciones.length - 1]?.q ?? mandatoryCount;
+  const cuotasElegidas = realCuotas.length;
+  const cuotasMinimas = opciones[0]?.cuotas ?? 1;
+  const adelantadas = Math.max(0, cuotasElegidas - cuotasMinimas);
+  const puedeSumar = installmentsCount < ultimaOpcion;
+  const puedeRestar = installmentsCount > mandatoryCount;
+  const atajos = [0, 1, 2, 3, 5]
+    .map((extra) => opciones.find((o) => o.cuotas === cuotasMinimas + extra))
+    .filter((o): o is (typeof opciones)[number] => !!o);
 
   const idInput = comprobante.idInput || "receipt";
   const soltar = (e: React.DragEvent) => {
@@ -209,26 +213,105 @@ export default function PagoCliente({
               </div>
             ) : null}
 
-            <div className="space-y-1.5">
-              <label htmlFor="cuotasSelect" className="font-titulo text-[11px] font-bold uppercase tracking-[0.12em] text-suave block">
+            <div className="space-y-3">
+              <p className="font-titulo text-[11px] font-bold uppercase tracking-[0.12em] text-suave">
                 Cuotas a pagar
                 {overdueCount > 0 ? ` (mínimo ${overdueCount} vencida${overdueCount > 1 ? "s" : ""})` : ""}
-              </label>
-              <div className="relative">
-                <select
-                  id="cuotasSelect"
-                  value={installmentsCount}
-                  onChange={(e) => onCambiarCantidad(Number(e.target.value))}
-                  className="w-full min-h-[54px] pl-4 pr-11 bg-fondo border border-linea rounded-2xl font-titulo text-[12.5px] sm:text-sm font-bold text-tinta focus:border-brand-500 focus:ring-4 focus:ring-brand-500/10 focus:outline-none cursor-pointer appearance-none"
+              </p>
+
+              <div className="rounded-2xl border border-linea bg-fondo p-2 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => onCambiarCantidad(installmentsCount - 1)}
+                  disabled={!puedeRestar}
+                  aria-label="Quitar una cuota"
+                  className="w-12 h-12 rounded-xl bg-white border border-linea text-tinta flex items-center justify-center shrink-0 cursor-pointer hover:border-brand-300 hover:text-brand-600 disabled:opacity-35 disabled:cursor-not-allowed"
                 >
-                  {opciones.map((o) => (
-                    <option key={o.q} value={o.q}>
-                      {o.texto}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown className="w-5 h-5 text-tinta-2 absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Minus className="w-5 h-5" strokeWidth={2.5} />
+                </button>
+                <div className="flex-1 min-w-0 text-center px-1">
+                  <p className="font-titulo text-lg font-black text-tinta leading-tight">
+                    {cuotasElegidas === 1 ? "1 cuota" : `${cuotasElegidas} cuotas`}
+                    {adelantadas > 0 ? (
+                      <span className="text-brand-600"> · {adelantadas} adelantada{adelantadas > 1 ? "s" : ""}</span>
+                    ) : null}
+                  </p>
+                  <p className="text-[12px] text-suave truncate">
+                    {opciones.find((o) => o.q === installmentsCount)?.label || ""}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onCambiarCantidad(installmentsCount + 1)}
+                  disabled={!puedeSumar}
+                  aria-label="Sumar una cuota"
+                  className="w-12 h-12 rounded-xl bg-brand-600 text-white flex items-center justify-center shrink-0 cursor-pointer hover:bg-brand-700 shadow-sm disabled:opacity-35 disabled:cursor-not-allowed"
+                >
+                  <Plus className="w-5 h-5" strokeWidth={2.5} />
+                </button>
               </div>
+
+              {opciones.length > 1 ? (
+                <>
+                  <p className="text-[12.5px] text-tinta-2 flex items-center gap-1.5">
+                    <Plus className="w-3.5 h-3.5 text-brand-600 shrink-0" strokeWidth={3} />
+                    {puedeSumar
+                      ? "Puedes pagar más de una cuota: toca + o elige una opción."
+                      : tope
+                        ? `Llegaste al máximo que se puede pagar con tarjeta (${formatCLP(tope)}).`
+                        : "Llegaste al máximo de cuotas que puedes pagar ahora."}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {atajos.map((o, i) => {
+                      const activo = o.q === installmentsCount;
+                      return (
+                        <button
+                          key={o.q}
+                          type="button"
+                          onClick={() => onCambiarCantidad(o.q)}
+                          aria-pressed={activo}
+                          className={cn(
+                            "rounded-xl border px-3 py-2 text-left cursor-pointer transition-colors",
+                            activo ? "border-brand-500 bg-brand-50 ring-2 ring-brand-500/15" : "border-linea bg-white hover:border-brand-300"
+                          )}
+                        >
+                          <span className="block font-titulo text-[12.5px] font-bold text-tinta">
+                            {i === 0
+                              ? hasMoraOrPenalty
+                                ? "Solo lo vencido"
+                                : o.cuotas === 1
+                                  ? "1 cuota"
+                                  : `${o.cuotas} cuotas`
+                              : `+${o.cuotas - cuotasMinimas} cuota${o.cuotas - cuotasMinimas > 1 ? "s" : ""}`}
+                          </span>
+                          <span className="block text-[12px] text-suave tabular-nums">{formatCLP(o.total)}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              ) : null}
+
+              {opciones.length > atajos.length ? (
+                <div className="relative">
+                  <label htmlFor="cuotasSelect" className="sr-only">
+                    Todas las opciones de cuotas
+                  </label>
+                  <select
+                    id="cuotasSelect"
+                    value={installmentsCount}
+                    onChange={(e) => onCambiarCantidad(Number(e.target.value))}
+                    className="w-full min-h-[46px] pl-4 pr-11 bg-white border border-linea rounded-xl text-[12.5px] font-semibold text-tinta-2 focus:border-brand-500 focus:ring-4 focus:ring-brand-500/10 focus:outline-none cursor-pointer appearance-none"
+                  >
+                    {opciones.map((o) => (
+                      <option key={o.q} value={o.q}>
+                        {o.label} — {formatCLP(o.total)}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown className="w-5 h-5 text-tinta-2 absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+                </div>
+              ) : null}
             </div>
           </Tarjeta>
 
@@ -365,11 +448,18 @@ export default function PagoCliente({
                     </p>
                   </div>
                 </div>
+                <MarcasTarjeta />
+                {minimoSuperaTope ? (
+                  <p className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2.5 text-[12.5px] text-amber-900">
+                    Lo que tienes vencido ({formatCLP(minimo.totalAmount)}) supera el máximo de {formatCLP(tope!)} por pago con
+                    tarjeta. Págalo por transferencia y adjunta tu comprobante.
+                  </p>
+                ) : null}
                 <button
                   type="button"
                   onClick={tarjeta.onPagar}
-                  disabled={tarjeta.pagando}
-                  className={claseBoton("principal", "w-full disabled:cursor-wait")}
+                  disabled={tarjeta.pagando || (!!tope && totalAmount > tope)}
+                  className={claseBoton("principal", "w-full disabled:cursor-not-allowed disabled:opacity-60")}
                 >
                   {tarjeta.pagando ? (
                     <>
