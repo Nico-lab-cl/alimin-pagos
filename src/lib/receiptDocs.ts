@@ -489,3 +489,20 @@ export function receiptFileType(receiptUrl?: string | null): { ext: string; file
   const { ext, fileType } = receiptFormat(receiptUrl);
   return { ext, fileType };
 }
+
+/**
+ * Mensaje para el cliente cuando lo que adjuntó no es una foto ni un PDF.
+ *
+ * El caso que lo motivó: un cliente arrastró al portal un acceso directo de
+ * Windows (.url) a su bandeja de Outlook en vez del comprobante. Al soltar un
+ * archivo arrastrado el navegador no respeta el `accept` del input, así que se
+ * guardó tal cual y postventa solo veía "Formato BIN" sin poder abrir nada.
+ */
+export const COMPROBANTE_FORMATO_INVALIDO =
+  "Ese archivo no es un comprobante: tiene que ser una foto (JPG, PNG, HEIC) o un PDF. Si lo tienes en el correo, descárgalo primero y adjunta el archivo descargado.";
+
+/** ¿El comprobante es una imagen o un PDF de verdad, según sus bytes? */
+export function receiptEsImagenOPdf(receiptUrl?: string | null): boolean {
+  const { kind } = receiptFormat(receiptUrl);
+  return kind === "pdf" || kind === "image";
+}

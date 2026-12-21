@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { memoryCache } from "@/lib/cache";
-import { receiptHasFile } from "@/lib/receiptDocs";
+import { COMPROBANTE_FORMATO_INVALIDO, receiptEsImagenOPdf, receiptHasFile } from "@/lib/receiptDocs";
 import { filtroReservasDelUsuario } from "@/lib/coTitulares";
 
 /**
@@ -28,6 +28,9 @@ export async function registrarComprobanteCliente({
 }): Promise<{ success?: boolean; error?: string }> {
   if (!receiptHasFile(receiptBase64)) {
     return { error: "El archivo del comprobante llegó vacío. Descárgalo en tu teléfono y vuelve a adjuntarlo." };
+  }
+  if (!receiptEsImagenOPdf(receiptBase64)) {
+    return { error: COMPROBANTE_FORMATO_INVALIDO };
   }
 
   try {

@@ -7,6 +7,7 @@ import { formatCLP } from "@/lib/utils";
 import { ArrowRight, CheckCircle } from "lucide-react";
 import Link from "next/link";
 import { toast } from "sonner";
+import { COMPROBANTE_FORMATO_INVALIDO, receiptEsImagenOPdf } from "@/lib/receiptDocs";
 import { useRouter } from "next/navigation";
 import PagoCliente from "@/components/cliente/PagoCliente";
 import { Cargando, claseBoton, Tarjeta } from "@/components/cliente/ui";
@@ -64,6 +65,10 @@ export default function PaymentPage({ params }: { params: Promise<{ id: string }
     }
     const reader = new FileReader();
     reader.onloadend = () => {
+      if (!receiptEsImagenOPdf(reader.result as string)) {
+        toast.error(COMPROBANTE_FORMATO_INVALIDO);
+        return;
+      }
       setReceiptBase64(reader.result as string);
       setNombreArchivo(file.name);
     };

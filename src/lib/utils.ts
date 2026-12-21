@@ -152,7 +152,7 @@ export function getDownloadFilename(doc: any): string {
 }
 
 /** Extensiones que ya vienen puestas en el nombre y no hay que volver a agregar. */
-const KNOWN_EXTENSIONS = ["pdf", "png", "jpg", "jpeg", "webp", "gif", "avif", "heic", "heif", "docx", "xlsx"];
+const KNOWN_EXTENSIONS = ["pdf", "png", "jpg", "jpeg", "webp", "gif", "avif", "heic", "heif", "docx", "xlsx", "bin"];
 
 /**
  * Nombre con el que se baja el respaldo de un pago.

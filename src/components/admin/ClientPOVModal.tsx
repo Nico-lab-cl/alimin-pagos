@@ -9,6 +9,7 @@ import LogoAlimin from "@/components/shared/LogoAlimin";
 import InicioCliente from "@/components/cliente/InicioCliente";
 import PagoCliente from "@/components/cliente/PagoCliente";
 import { toast } from "sonner";
+import { COMPROBANTE_FORMATO_INVALIDO, receiptEsImagenOPdf } from "@/lib/receiptDocs";
 import {
   X,
   Loader2,
@@ -442,9 +443,13 @@ function PaymentView({ data, reservationId }: { data: any; reservationId: string
             toast.error("El archivo es demasiado grande (máximo 10MB)");
             return;
           }
-          setSimulatedFile(file.name);
           const reader = new FileReader();
           reader.onloadend = () => {
+            if (!receiptEsImagenOPdf(reader.result as string)) {
+              toast.error(COMPROBANTE_FORMATO_INVALIDO);
+              return;
+            }
+            setSimulatedFile(file.name);
             setReceiptBase64(reader.result as string);
           };
           reader.readAsDataURL(file);
