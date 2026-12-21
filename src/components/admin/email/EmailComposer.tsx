@@ -391,17 +391,26 @@ export default function EmailComposer({
     setFailures([]);
 
     const bcc = bccList.join(", ");
-    const startRes = await startEmailBatch({ projectSlug, audience, total: targets.length, bcc });
-    if ((startRes as any).error) {
-      toast.error((startRes as any).error);
+    let startRes: any;
+    try {
+      startRes = await startEmailBatch({ projectSlug, audience, total: targets.length, bcc });
+    } catch (err: any) {
+      console.error("Error iniciando la tanda de correo:", err);
+      startRes = { error: `No se pudo iniciar el envío: ${err?.message || "se cortó la conexión con el servidor"}` };
+    }
+    if (startRes?.error) {
+      toast.error(startRes.error, { duration: Infinity });
+      setFailures([{ clientName: "Toda la tanda", error: startRes.error }]);
+      setProgress({ done: 0, total: targets.length, ok: 0, failed: targets.length });
       setSending(false);
       return;
     }
-    const batchId = (startRes as any).batchId as string;
+    const batchId = startRes.batchId as string;
 
     let ok = 0;
     let failed = 0;
     const collected: Failure[] = [];
+    let chunkError: string | null = null;
 
     for (let i = 0; i < targets.length; i += CHUNK_SIZE) {
       if (stopRef.current) break;
@@ -421,7 +430,15 @@ export default function EmailComposer({
         });
 
         if (res.error) {
-          toast.error(res.error);
+          // El tramo entero se rechazó antes de mandar nada: se anota el motivo
+          // para cada destinatario que quedaba, así se ve en el detalle.
+          chunkError = res.error;
+          for (const id of targets.slice(i)) {
+            failed++;
+            collected.push({ clientName: nameById.get(id) || "?", error: res.error });
+          }
+          setProgress({ done: targets.length, total: targets.length, ok, failed });
+          setFailures([...collected]);
           break;
         }
 
@@ -432,11 +449,14 @@ export default function EmailComposer({
             collected.push({ clientName: r.clientName, error: r.error || "Error desconocido" });
           }
         }
-      } catch (err) {
+      } catch (err: any) {
         console.error("Error en el tramo de envío:", err);
+        const reason = err?.message
+          ? `Se cortó la conexión con el servidor (${String(err.message).slice(0, 200)})`
+          : "Se cortó la conexión con el servidor";
         for (const id of chunk) {
           failed++;
-          collected.push({ clientName: nameById.get(id) || "?", error: "Se cortó la conexión con el servidor" });
+          collected.push({ clientName: nameById.get(id) || "?", error: reason });
         }
       }
 
@@ -453,13 +473,21 @@ export default function EmailComposer({
 
     if (stopRef.current) {
       toast.warning(`Envío detenido. Alcanzaron a salir ${ok} correos.`);
+    } else if (chunkError) {
+      toast.error(`No se enviaron los correos: ${chunkError}`, { duration: Infinity });
     } else if (failed === 0) {
       toast.success(`${ok} correos enviados.`);
     } else {
-      toast.warning(`${ok} enviados, ${failed} con problemas. Revisa el detalle.`);
+      toast.warning(`${ok} enviados, ${failed} con problemas. Revisa el detalle abajo.`, { duration: 15000 });
     }
 
+    // load() deja la pantalla en blanco (progreso y fallidos): se vuelve a poner
+    // el resultado después, si no el motivo de cada fallo desaparecía al terminar
+    // y postventa solo veía "no se enviaron" sin saber por qué.
+    const finalProgress = { done: ok + failed, total: targets.length, ok, failed };
     await load();
+    setProgress(finalProgress);
+    setFailures([...collected]);
     onSent();
   };
 

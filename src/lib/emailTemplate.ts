@@ -49,7 +49,7 @@ export function parseBccList(raw: string | null | undefined): { ok: true; list: 
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
   const list = Array.from(new Set(parts));
-  const bad = list.find((e) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e));
+  const bad = list.find((e) => !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(e));
   if (bad) return { ok: false, error: `«${bad}» no es un correo válido para la copia oculta` };
   if (list.length > EMAIL_BCC_MAX) {
     return { ok: false, error: `La copia oculta admite hasta ${EMAIL_BCC_MAX} correos` };

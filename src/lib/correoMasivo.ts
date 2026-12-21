@@ -140,7 +140,9 @@ export function buildEmailClientValues(client: any, projectName: string): Record
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// El dominio tiene que terminar en 2+ letras (.cl, .com): "aliminspa.c" pasaba y
+// Gmail lo rechaza o se pierde la copia.
+export const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i;
 
 export function validEmails(client: any): string[] {
   const out: string[] = [];
