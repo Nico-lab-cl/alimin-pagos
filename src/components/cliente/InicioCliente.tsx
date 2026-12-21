@@ -143,7 +143,12 @@ export default function InicioCliente({
   const minimo = totalParaItems(cuotas, reglas.minimoItems);
   const conMora = reglas.cuotasConMulta > 0 || reglas.tieneHistorica;
   const vencidas = reglas.cuotasConMulta;
-  const enGracia = cuotas.filter((c: any) => c.number > 0 && c.isOverdue && !c.hasPenalty);
+  // Lo que se exige para quedar al dia, cuota por cuota (mismo minimo que la
+  // pantalla de pago), para mostrar de donde sale cada peso.
+  const desglose = cuotas.slice(0, reglas.minimoItems);
+  const historica = desglose.find((c: any) => c.number === 0 || c.isHistorical);
+  const atrasadas = desglose.filter((c: any) => c.number > 0);
+  const MAX_FILAS = 3;
   const proxima = cuotas.find((c: any) => c.number > 0);
   const planTerminado = lot.paidCuotas >= lot.totalCuotas;
   const saldo = (lot.pendingBalance || 0) + (conMora ? lot.penaltyAmount || 0 : 0);
@@ -336,15 +341,73 @@ export default function InicioCliente({
                   </p>
                 </div>
               </div>
-              <p className="text-[12.5px] leading-relaxed text-tinta-2">
-                Después de cada vencimiento hay unos días sin multa. Pasado ese plazo se suman{" "}
-                {formatCLP(lot.dailyPenalty)} por día hasta que pagues.
-              </p>
-              {enGracia.length ? (
-                <p className="text-[12.5px] text-emerald-700">
-                  La cuota #{enGracia[0].number} todavía está en sus días de gracia: puedes sumarla sin multa.
+              <div className="rounded-[16px] border border-linea-suave divide-y divide-linea-suave">
+                <p className="px-3.5 pt-3 pb-2 font-titulo text-[11px] font-bold uppercase tracking-[0.12em] text-suave">
+                  De dónde sale este monto
                 </p>
-              ) : null}
+                {historica ? (
+                  <div className="px-3.5 py-2.5 flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="font-titulo text-[13px] font-bold text-tinta">Intereses anteriores</p>
+                      <p className="text-[12px] text-suave">Mora acumulada de atrasos pasados</p>
+                    </div>
+                    <span className="font-titulo text-[13px] font-bold text-red-700 tabular-nums">
+                      {formatCLP(historica.penaltyAmount || historica.amount || 0)}
+                    </span>
+                  </div>
+                ) : null}
+                {atrasadas.slice(0, MAX_FILAS).map((c: any) => {
+                  const base = c.baseAmount || c.amount || 0;
+                  const interes = c.penaltyAmount || 0;
+                  const dias = c.lateDays || 0;
+                  const tasa = c.dailyPenalty || lot.dailyPenalty;
+                  const sinInteresHasta = c.interestStartDate
+                    ? new Date(new Date(c.interestStartDate).getTime() - 24 * 60 * 60 * 1000)
+                    : null;
+                  return (
+                    <div key={c.number} className="px-3.5 py-2.5 space-y-1">
+                      <div className="flex items-start justify-between gap-3">
+                        <p className="font-titulo text-[13px] font-bold text-tinta">
+                          Cuota #{c.number}
+                          <span className="font-semibold text-suave"> · venció el {fechaCorta(c.dueDate, false)}</span>
+                        </p>
+                        <span className="font-titulo text-[13px] font-bold text-tinta tabular-nums">{formatCLP(base + interes)}</span>
+                      </div>
+                      <div className="flex justify-between gap-3 text-[12px] text-tinta-2">
+                        <span>Valor de la cuota</span>
+                        <span className="tabular-nums">{formatCLP(base)}</span>
+                      </div>
+                      {interes > 0 ? (
+                        <div className="text-[12px] text-red-700">
+                          <div className="flex justify-between gap-3">
+                            <span>Interés: {dias > 0 ? `${dias} ${dias === 1 ? "día" : "días"} × ${formatCLP(tasa)}` : "por atraso"}</span>
+                            <span className="tabular-nums">+{formatCLP(interes)}</span>
+                          </div>
+                          {c.interestStartDate || c.moraCredit > 0 ? (
+                            <p className="text-[11.5px] text-suave">
+                              {c.interestStartDate ? `Contado desde el ${fechaCorta(c.interestStartDate, false)}, pasados los días de gracia` : ""}
+                              {c.moraCredit > 0 ? `${c.interestStartDate ? ". " : ""}Ya descontamos tu abono de ${formatCLP(c.moraCredit)}` : ""}
+                            </p>
+                          ) : null}
+                        </div>
+                      ) : (
+                        <p className="text-[12px] text-emerald-700">
+                          {sinInteresHasta ? `Sin interés si pagas hasta el ${fechaCorta(sinInteresHasta, false)}` : "Todavía sin interés"}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+                {atrasadas.length > MAX_FILAS ? (
+                  <p className="px-3.5 py-2.5 text-[12px] text-suave">
+                    y {atrasadas.length - MAX_FILAS} cuota{atrasadas.length - MAX_FILAS > 1 ? "s" : ""} más: el detalle completo está en Pagar.
+                  </p>
+                ) : null}
+              </div>
+              <p className="flex items-start gap-1.5 text-[12px] leading-relaxed text-tinta-2">
+                <Clock className="w-3.5 h-3.5 mt-0.5 shrink-0 text-red-700" />
+                Cada cuota tiene unos días de gracia sin interés. Después suma {formatCLP(lot.dailyPenalty)} por día hasta que la pagues.
+              </p>
             </div>
             <div className="p-5 pt-4 border-t border-[#f3e1e1] grid gap-2">
               {irA(pagar, claseBoton("principal"), <>Ponerme al día <ArrowRight className="w-[18px] h-[18px]" strokeWidth={2.4} /></>)}
