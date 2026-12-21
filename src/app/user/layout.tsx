@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CreditCard, FileText, Home, LogOut, MessageSquarePlus, type LucideIcon } from "lucide-react";
+import { CreditCard, FileText, Home, LogOut, MessageSquarePlus, Upload, type LucideIcon } from "lucide-react";
+import { getUserLots } from "@/actions/user";
 import { signOut, useSession } from "next-auth/react";
 import { cn } from "@/lib/utils";
 import { FeedbackModal } from "@/components/feedback/FeedbackWidget";
@@ -17,11 +18,19 @@ import { iniciales, nombreVisible } from "@/components/cliente/ui";
  * la barra flotante de abajo, igual que en la app.
  */
 
-const menu: { href: string; label: string; icon: LucideIcon }[] = [
-  { href: "/user", label: "Inicio", icon: Home },
-  { href: "/user/pay", label: "Pagar", icon: CreditCard },
-  { href: "/user/documents", label: "Documentos", icon: FileText },
-];
+// "Pagar" solo a quien se le ofrece la tarjeta (tarjetaHabilitadaPara: mientras
+// Banchile esta en pruebas, solo fichas de prueba). Al resto el boton dice
+// "Comprobante": la misma pantalla, con los datos de transferencia y la subida
+// del comprobante, sin dar a entender que se paga dentro del portal.
+function armarMenu(conTarjeta: boolean): { href: string; label: string; icon: LucideIcon }[] {
+  return [
+    { href: "/user", label: "Inicio", icon: Home },
+    conTarjeta
+      ? { href: "/user/pay", label: "Pagar", icon: CreditCard }
+      : { href: "/user/pay", label: "Comprobante", icon: Upload },
+    { href: "/user/documents", label: "Documentos", icon: FileText },
+  ];
+}
 
 function activo(pathname: string, href: string) {
   return href === "/user" ? pathname === "/user" : pathname.startsWith(href);
@@ -35,6 +44,13 @@ export default function UserLayout({ children }: { children: React.ReactNode }) 
   const refMenu = useRef<HTMLDivElement>(null);
   const { data: session } = useSession();
   const pathname = usePathname();
+  const [conTarjeta, setConTarjeta] = useState(false);
+  useEffect(() => {
+    getUserLots()
+      .then((r) => setConTarjeta((r.lots || []).some((l: any) => l.pagoConTarjeta)))
+      .catch(() => setConTarjeta(false));
+  }, []);
+  const menu = armarMenu(conTarjeta);
 
   useEffect(() => {
     if (!menuCuenta) return;

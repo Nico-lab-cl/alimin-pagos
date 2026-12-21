@@ -15,6 +15,7 @@ import {
   CreditCard,
   Download,
   FileText,
+  Landmark,
   MessageCircle,
   ShieldCheck,
   Upload,
@@ -449,7 +450,7 @@ export default function InicioCliente({
                 </p>
               </div>
             </div>
-            {irA(pagar, claseBoton("principal", "w-full"), <>Pagar cuota <ArrowRight className="w-[18px] h-[18px]" strokeWidth={2.4} /></>)}
+            {irA(pagar, claseBoton("principal", "w-full"), <>{lot.pagoConTarjeta ? "Pagar cuota" : "Transferir cuota"} <ArrowRight className="w-[18px] h-[18px]" strokeWidth={2.4} /></>)}
           </Tarjeta>
         )}
       </div>
@@ -457,7 +458,9 @@ export default function InicioCliente({
       {/* Atajos, como la fila de botones de la app */}
       <nav aria-label="Atajos" className="grid grid-cols-4 gap-2 sm:gap-4">
         {[
-          { icono: CreditCard, texto: "Pagar cuota", destino: pagar, principal: true },
+          // Sin tarjeta (mientras Banchile esta en pruebas, todo cliente real) no
+          // decir "Pagar" con icono de tarjeta: se paga por transferencia.
+          { icono: lot.pagoConTarjeta ? CreditCard : Landmark, texto: lot.pagoConTarjeta ? "Pagar cuota" : "Transferir", destino: pagar, principal: true },
           { icono: Upload, texto: "Subir comprobante", destino: subirComprobante || pagar },
           { icono: FileText, texto: "Documentos", destino: documentos },
         ].map((a) => (

@@ -181,6 +181,22 @@ export function Encabezado({
 }
 
 /** Pantalla de carga con el esqueleto suave de la app. */
+/** Cuando la carga falla: recargar suele bastar (pagina vieja tras un deploy). */
+export function NoCargo() {
+  return (
+    <div className="flex flex-col items-center justify-center py-32 gap-4 text-center px-6">
+      <p className="font-titulo text-sm font-bold text-tinta">No pudimos cargar tu información</p>
+      <p className="text-xs text-tinta-2 max-w-xs">Recarga la página. Si sigue igual, escríbele al equipo de postventa.</p>
+      <button
+        onClick={() => window.location.reload()}
+        className="mt-1 px-5 py-2.5 rounded-2xl bg-boton text-white font-titulo text-sm font-bold active:scale-95 transition-transform cursor-pointer"
+      >
+        Recargar
+      </button>
+    </div>
+  );
+}
+
 export function Cargando({ texto }: { texto: string }) {
   return (
     <div className="flex flex-col items-center justify-center py-40 gap-4">

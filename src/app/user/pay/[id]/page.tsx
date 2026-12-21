@@ -10,7 +10,7 @@ import { toast } from "sonner";
 import { COMPROBANTE_FORMATO_INVALIDO, receiptEsImagenOPdf } from "@/lib/receiptDocs";
 import { useRouter } from "next/navigation";
 import PagoCliente from "@/components/cliente/PagoCliente";
-import { Cargando, claseBoton, Tarjeta } from "@/components/cliente/ui";
+import { Cargando, claseBoton, NoCargo, Tarjeta } from "@/components/cliente/ui";
 
 export default function PaymentPage({ params }: { params: Promise<{ id: string }> }) {
   const router = useRouter();
@@ -20,19 +20,22 @@ export default function PaymentPage({ params }: { params: Promise<{ id: string }
   const [uploading, setUploading] = useState(false);
   const [pagandoTarjeta, setPagandoTarjeta] = useState(false);
   const [success, setSuccess] = useState(false);
+  const [fallo, setFallo] = useState(false);
 
   const [installmentsCount, setInstallmentsCount] = useState(1);
   const [receiptBase64, setReceiptBase64] = useState<string | null>(null);
   const [nombreArchivo, setNombreArchivo] = useState<string | null>(null);
 
   useEffect(() => {
-    getUserLots().then((result) => {
-      const found = (result.lots || []).find((l: any) => l.reservationId === id);
-      if (found) {
-        setLot(found);
-      }
-      setLoading(false);
-    });
+    getUserLots()
+      .then((result) => {
+        const found = (result.lots || []).find((l: any) => l.reservationId === id);
+        if (found) {
+          setLot(found);
+        }
+      })
+      .catch(() => setFallo(true))
+      .finally(() => setLoading(false));
   }, [id]);
 
   useEffect(() => {
@@ -135,6 +138,9 @@ export default function PaymentPage({ params }: { params: Promise<{ id: string }
 
   if (loading) {
     return <Cargando texto="Preparando tu pago..." />;
+  }
+  if (fallo) {
+    return <NoCargo />;
   }
 
   if (!lot) {

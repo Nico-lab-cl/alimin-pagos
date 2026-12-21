@@ -5,12 +5,13 @@ import { getUserLots, getUserNotifications, markNotificationAsRead } from "@/act
 import { Home } from "lucide-react";
 import NpsCard from "@/components/feedback/NpsCard";
 import InicioCliente from "@/components/cliente/InicioCliente";
-import { Cargando, Tarjeta } from "@/components/cliente/ui";
+import { Cargando, NoCargo, Tarjeta } from "@/components/cliente/ui";
 
 export default function UserDashboard() {
   const [data, setData] = useState<any>(null);
   const [notifications, setNotifications] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [fallo, setFallo] = useState(false);
   const [activeLotIndex, setActiveLotIndex] = useState(0);
   const { data: session } = useSession();
 
@@ -18,13 +19,15 @@ export default function UserDashboard() {
     Promise.all([
       getUserLots(),
       getUserNotifications()
-    ]).then(([lotsResult, notificationsResult]) => {
-      setData(lotsResult);
-      if (notificationsResult.success) {
-        setNotifications(notificationsResult.notifications || []);
-      }
-      setLoading(false);
-    });
+    ])
+      .then(([lotsResult, notificationsResult]) => {
+        setData(lotsResult);
+        if (notificationsResult.success) {
+          setNotifications(notificationsResult.notifications || []);
+        }
+      })
+      .catch(() => setFallo(true))
+      .finally(() => setLoading(false));
   }, []);
 
   const handleMarkAsRead = async (id: string) => {
@@ -35,6 +38,7 @@ export default function UserDashboard() {
   if (loading) {
     return <Cargando texto="Cargando tu portal..." />;
   }
+  if (fallo) return <NoCargo />;
 
   if (data?.error || !data?.lots?.length) {
     return (
