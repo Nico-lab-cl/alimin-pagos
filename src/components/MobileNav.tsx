@@ -10,8 +10,9 @@ export function MobileNav() {
   const isAdmin = pathname.startsWith("/admin");
   const isUser = pathname.startsWith("/user");
 
-  // Only render on admin or user pages
-  if (!isAdmin && !isUser) {
+  // Solo en el admin. El portal del cliente (/user) trae su propia barra de
+  // abajo en src/app/user/layout.tsx, con el diseño de la app movil.
+  if (!isAdmin || isUser) {
     return null;
   }
 

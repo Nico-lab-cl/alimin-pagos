@@ -52,7 +52,7 @@ export default function NpsCard() {
 
   if (sent) {
     return (
-      <div className="bg-white border-[1.5px] border-brand-200 rounded-2xl p-6 shadow-sm flex items-center gap-4">
+      <div className="bg-white border border-linea rounded-[22px] p-5 sm:p-6 flex items-center gap-4">
         <div className="w-11 h-11 rounded-xl bg-brand-50 border border-brand-200 flex items-center justify-center shrink-0">
           <CheckCircle2 className="w-5 h-5 text-brand-600" />
         </div>
@@ -67,7 +67,7 @@ export default function NpsCard() {
   }
 
   return (
-    <div className="bg-white border-[1.5px] border-brand-200 rounded-2xl p-6 shadow-sm space-y-5 relative overflow-hidden">
+    <div className="bg-white border border-linea rounded-[22px] p-5 sm:p-6 space-y-5 relative overflow-hidden">
       <button
         onClick={handleDismiss}
         aria-label="Ahora no"

@@ -1,9 +1,10 @@
 "use client";
-import { useEffect, useRef, useState, use } from "react";
+import { useEffect, useRef, useState, use, type ReactNode } from "react";
 import Link from "next/link";
-import { CheckCircle, XCircle, Loader2, Clock, ArrowRight, RotateCcw } from "lucide-react";
+import { ArrowRight, Check, Clock, FlaskConical, Loader2, RotateCcw, X } from "lucide-react";
 import { confirmarPagoConTarjeta } from "@/actions/pagosTarjeta";
-import { formatCLP } from "@/lib/utils";
+import { formatCLP, cn } from "@/lib/utils";
+import { claseBoton } from "@/components/cliente/ui";
 
 /**
  * A donde vuelve el cliente desde Banchile Pagos (returnUrl y cancelUrl).
@@ -28,6 +29,77 @@ type Pago = {
 const ESPERA_MS = 4000;
 const INTENTOS = 15;
 
+type Tono = "ok" | "espera" | "error" | "cargando";
+const TONOS: Record<Tono, { banda: string; icono: string }> = {
+  ok: { banda: "bg-hero", icono: "text-brand-600" },
+  espera: { banda: "bg-gradient-to-br from-amber-400 via-amber-500 to-amber-600", icono: "text-amber-600" },
+  error: { banda: "bg-gradient-to-br from-red-500 via-red-600 to-red-700", icono: "text-red-600" },
+  cargando: { banda: "bg-hero", icono: "text-brand-600" },
+};
+
+/** Comprobante con el estilo de la app: banda de color, ícono, título y detalle. */
+function Resultado({
+  tono,
+  icono,
+  titulo,
+  aviso,
+  children,
+  acciones,
+}: {
+  tono: Tono;
+  icono: ReactNode;
+  titulo: string;
+  aviso?: ReactNode;
+  children?: ReactNode;
+  acciones?: ReactNode;
+}) {
+  const t = TONOS[tono];
+  return (
+    <div className="max-w-lg mx-auto animate-fade-in">
+      <div className="bg-white rounded-[28px] border border-linea shadow-tarjeta overflow-hidden">
+        <div className={cn("relative px-6 pt-10 pb-16 text-center text-white overflow-hidden", t.banda)}>
+          <div aria-hidden className="pointer-events-none absolute -right-16 -top-20 w-56 h-56 rounded-full bg-white/10" />
+          <div className="relative w-[88px] h-[88px] mx-auto rounded-full bg-white flex items-center justify-center ring-[10px] ring-white/35">
+            <span className={t.icono}>{icono}</span>
+          </div>
+          <h1 className="relative mt-5 font-titulo text-[24px] sm:text-[26px] font-black tracking-tight leading-tight">{titulo}</h1>
+        </div>
+        <div className="relative -mt-8 mx-4 sm:mx-6 mb-6 bg-white rounded-[22px] border border-linea-suave shadow-tarjeta">
+          {aviso ? <div className="px-5 pt-4 flex justify-center">{aviso}</div> : null}
+          {children}
+        </div>
+        {acciones ? <div className="px-4 sm:px-6 pb-6 grid gap-2.5">{acciones}</div> : null}
+      </div>
+    </div>
+  );
+}
+
+function Detalle({ filas }: { filas: { etiqueta: string; valor: ReactNode }[] }) {
+  return (
+    <div className="px-5 py-4 space-y-2.5">
+      {filas.map((f) => (
+        <div key={f.etiqueta} className="flex justify-between gap-4 text-[13px]">
+          <span className="text-suave">{f.etiqueta}</span>
+          <span className="font-titulo font-bold text-tinta text-right">{f.valor}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Monto({ etiqueta, monto }: { etiqueta: string; monto: number }) {
+  return (
+    <div className="px-5 pt-5 pb-4 text-center border-b border-dashed border-linea">
+      <p className="text-[12.5px] text-suave">{etiqueta}</p>
+      <p className="font-titulo text-[30px] font-black text-tinta tabular-nums leading-tight">{formatCLP(monto)}</p>
+    </div>
+  );
+}
+
+function Texto({ children }: { children: ReactNode }) {
+  return <p className="px-5 py-4 text-sm text-tinta-2 leading-relaxed text-center">{children}</p>;
+}
+
 export default function ResultadoPagoTarjeta({
   params,
   searchParams,
@@ -39,7 +111,7 @@ export default function ResultadoPagoTarjeta({
   // Pago iniciado desde la "Vista Cliente" del admin: vuelve al admin.
   const desdeAdmin = use(searchParams)?.desde === "admin";
   const volver = desdeAdmin ? "/admin/clients" : "/user";
-  const textoVolver = desdeAdmin ? "Volver a Clientes" : "Volver a Mis Activos";
+  const textoVolver = desdeAdmin ? "Volver a Clientes" : "Volver al inicio";
   const reintentar = desdeAdmin ? "/admin/clients" : `/user/pay/${id}`;
   const [pago, setPago] = useState<Pago | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -81,110 +153,100 @@ export default function ResultadoPagoTarjeta({
         ? `${p.cuotas} cuotas`
         : "tu cuota";
 
-  const Caja = ({ children }: { children: React.ReactNode }) => (
-    <div className="max-w-2xl mx-auto py-20 text-center bg-white border border-slate-200 rounded-3xl shadow-sm px-6">{children}</div>
+  const botonVolver = (
+    <Link href={volver} className={claseBoton("principal", "w-full")}>
+      {textoVolver} <ArrowRight className="w-[18px] h-[18px]" />
+    </Link>
   );
 
   if (error) {
     return (
-      <Caja>
-        <XCircle className="w-12 h-12 text-red-600 mx-auto mb-6" />
-        <h2 className="text-2xl font-extrabold text-slate-800 mb-3">No pudimos confirmar tu pago</h2>
-        <p className="text-sm text-slate-500 max-w-sm mx-auto mb-8">{error}</p>
-        <Link href={volver} className="px-8 py-3 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-2">
-          {textoVolver} <ArrowRight className="w-4 h-4" />
-        </Link>
-      </Caja>
+      <Resultado tono="error" icono={<X className="w-10 h-10" strokeWidth={3} />} titulo="No pudimos confirmar tu pago" acciones={botonVolver}>
+        <Texto>{error}</Texto>
+      </Resultado>
     );
   }
 
   if (!pago || ((pago.estado === "PENDIENTE" || pago.estado === "CREADA" || pago.estado === "APLICANDO") && !agotado)) {
     return (
-      <Caja>
-        <Loader2 className="w-12 h-12 animate-spin text-brand-600 mx-auto mb-6" />
-        <h2 className="text-2xl font-extrabold text-slate-800 mb-3">Confirmando tu pago con el banco</h2>
-        <p className="text-sm text-slate-500 max-w-sm mx-auto">No cierres esta página, toma solo unos segundos.</p>
-      </Caja>
+      <Resultado tono="cargando" icono={<Loader2 className="w-10 h-10 animate-spin" strokeWidth={2.5} />} titulo="Confirmando tu pago con el banco">
+        <Texto>No cierres esta página, toma solo unos segundos.</Texto>
+      </Resultado>
     );
   }
 
   const aviso = pago.ambiente === "pruebas" ? (
-    <p className="text-[10px] font-bold uppercase tracking-wider text-amber-700 bg-amber-50 border border-amber-200 rounded-lg inline-block px-3 py-1 mb-6">
-      Ambiente de pruebas: no se hizo ningún cobro real
+    <p className="inline-flex items-center gap-1.5 font-titulo text-[11px] font-bold uppercase tracking-wider text-amber-700 bg-amber-50 border border-amber-200 rounded-full px-3 py-1">
+      <FlaskConical className="w-3.5 h-3.5" /> Ambiente de pruebas: no se hizo ningún cobro real
     </p>
   ) : null;
 
+  const medio = `${pago.medioPago || "Tarjeta"}${pago.ultimosDigitos ? ` terminada en ${pago.ultimosDigitos}` : ""}`;
+
   if (pago.estado === "APROBADO") {
     return (
-      <Caja>
-        <div className="w-20 h-20 rounded-full bg-emerald-100 flex items-center justify-center mx-auto mb-8">
-          <CheckCircle className="w-10 h-10 text-emerald-700" />
-        </div>
-        {aviso}
-        <h2 className="text-3xl font-extrabold text-brand-800 tracking-tight mb-4">¡Pago confirmado!</h2>
-        <p className="text-sm text-slate-500 max-w-sm mx-auto leading-relaxed mb-2">
+      <Resultado tono="ok" icono={<Check className="w-11 h-11" strokeWidth={3} />} titulo="¡Pago confirmado!" aviso={aviso} acciones={botonVolver}>
+        <Monto etiqueta="Pagaste" monto={pago.monto} />
+        <Detalle
+          filas={[
+            { etiqueta: "Cubre", valor: queCubre(pago) },
+            { etiqueta: "Medio de pago", valor: medio },
+            ...(pago.autorizacion ? [{ etiqueta: "Autorización", valor: pago.autorizacion }] : []),
+          ]}
+        />
+        <p className="mx-5 mb-5 rounded-xl bg-brand-50 px-3 py-2.5 text-[12.5px] text-brand-700 font-medium text-center">
           Recibimos {formatCLP(pago.monto)} por {queCubre(pago)}. Tu recibo oficial ya está en Documentos.
         </p>
-        <p className="text-xs text-slate-400 mb-8">
-          {pago.medioPago || "Tarjeta"}
-          {pago.ultimosDigitos ? ` terminada en ${pago.ultimosDigitos}` : ""}
-          {pago.autorizacion ? ` · Autorización ${pago.autorizacion}` : ""}
-        </p>
-        <Link href={volver} className="px-8 py-3 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-2">
-          {textoVolver} <ArrowRight className="w-4 h-4" />
-        </Link>
-      </Caja>
+      </Resultado>
     );
   }
 
   if (pago.estado === "ERROR_APLICANDO" || pago.estado === "APLICANDO") {
     return (
-      <Caja>
-        <Clock className="w-12 h-12 text-amber-600 mx-auto mb-6" />
-        {aviso}
-        <h2 className="text-2xl font-extrabold text-slate-800 mb-3">Recibimos tu pago</h2>
-        <p className="text-sm text-slate-500 max-w-sm mx-auto mb-8">
-          El banco aprobó tu pago de {formatCLP(pago.monto)}. Postventa lo terminará de registrar en tu cuenta durante el día; no necesitas volver a pagar.
-        </p>
-        <Link href={volver} className="px-8 py-3 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-2">
-          {textoVolver} <ArrowRight className="w-4 h-4" />
-        </Link>
-      </Caja>
+      <Resultado tono="espera" icono={<Clock className="w-10 h-10" strokeWidth={2.6} />} titulo="Recibimos tu pago" aviso={aviso} acciones={botonVolver}>
+        <Monto etiqueta="El banco aprobó" monto={pago.monto} />
+        <Texto>
+          El banco aprobó tu pago de {formatCLP(pago.monto)}. Postventa lo terminará de registrar en tu cuenta durante el día; no
+          necesitas volver a pagar.
+        </Texto>
+      </Resultado>
     );
   }
 
   if (pago.estado === "PENDIENTE" || pago.estado === "CREADA") {
     return (
-      <Caja>
-        <Clock className="w-12 h-12 text-amber-600 mx-auto mb-6" />
-        {aviso}
-        <h2 className="text-2xl font-extrabold text-slate-800 mb-3">Tu pago sigue en proceso</h2>
-        <p className="text-sm text-slate-500 max-w-sm mx-auto mb-8">
-          El banco todavía no confirma el resultado. Lo revisaremos automáticamente en los próximos minutos y verás el pago en tu cuenta apenas se apruebe. No vuelvas a pagar mientras tanto.
-        </p>
-        <Link href={volver} className="px-8 py-3 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-2">
-          {textoVolver} <ArrowRight className="w-4 h-4" />
-        </Link>
-      </Caja>
+      <Resultado tono="espera" icono={<Clock className="w-10 h-10" strokeWidth={2.6} />} titulo="Tu pago sigue en proceso" aviso={aviso} acciones={botonVolver}>
+        <Monto etiqueta="Monto en proceso" monto={pago.monto} />
+        <Texto>
+          El banco todavía no confirma el resultado. Lo revisaremos automáticamente en los próximos minutos y verás el pago en tu cuenta
+          apenas se apruebe. No vuelvas a pagar mientras tanto.
+        </Texto>
+      </Resultado>
     );
   }
 
   // RECHAZADO (rechazo del banco, cancelado por el cliente o expirado)
   return (
-    <Caja>
-      <XCircle className="w-12 h-12 text-red-600 mx-auto mb-6" />
-      {aviso}
-      <h2 className="text-2xl font-extrabold text-slate-800 mb-3">El pago no se realizó</h2>
-      <p className="text-sm text-slate-500 max-w-sm mx-auto mb-2">No se hizo ningún cargo a tu tarjeta.</p>
-      {pago.motivo && <p className="text-xs text-slate-400 max-w-sm mx-auto mb-8">Motivo: {pago.motivo}</p>}
-      <div className="flex flex-wrap justify-center gap-3">
-        <Link href={reintentar} className="px-6 py-3 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-2">
-          <RotateCcw className="w-4 h-4" /> Intentar de nuevo
-        </Link>
-        <Link href={reintentar} className="px-6 py-3 bg-white border border-slate-200 hover:border-slate-300 text-slate-700 rounded-xl text-xs font-bold inline-flex items-center gap-2">
-          Pagar por transferencia
-        </Link>
-      </div>
-    </Caja>
+    <Resultado
+      tono="error"
+      icono={<X className="w-10 h-10" strokeWidth={3} />}
+      titulo="El pago no se realizó"
+      aviso={aviso}
+      acciones={
+        <>
+          <Link href={reintentar} className={claseBoton("principal", "w-full")}>
+            <RotateCcw className="w-[18px] h-[18px]" /> Intentar de nuevo
+          </Link>
+          <Link href={reintentar} className={claseBoton("secundario", "w-full")}>
+            Pagar por transferencia
+          </Link>
+        </>
+      }
+    >
+      <Texto>
+        No se hizo ningún cargo a tu tarjeta.
+        {pago.motivo ? <span className="block mt-2 text-[12.5px] text-suave">Motivo: {pago.motivo}</span> : null}
+      </Texto>
+    </Resultado>
   );
 }

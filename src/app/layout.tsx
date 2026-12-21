@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Inter, Outfit } from "next/font/google";
+import { Inter, Montserrat, Outfit, Roboto } from "next/font/google";
 import { Toaster } from "sonner";
 import "./globals.css";
 import { AuthProvider } from "@/components/providers/AuthProvider";
@@ -12,6 +12,18 @@ const inter = Inter({
 const outfit = Outfit({
   subsets: ["latin"],
   variable: "--font-outfit",
+});
+
+// Las de la app movil de clientes: el portal del cliente usa el mismo diseño.
+const montserrat = Montserrat({
+  subsets: ["latin"],
+  variable: "--font-montserrat",
+});
+
+const roboto = Roboto({
+  subsets: ["latin"],
+  weight: ["400", "500", "700"],
+  variable: "--font-roboto",
 });
 
 export const metadata: Metadata = {
@@ -32,7 +44,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="es">
-      <body className={`${inter.variable} ${outfit.variable} font-outfit antialiased`}>
+      <body className={`${inter.variable} ${outfit.variable} ${montserrat.variable} ${roboto.variable} font-outfit antialiased`}>
         <AuthProvider>
           <FCMInitializer />
           {children}

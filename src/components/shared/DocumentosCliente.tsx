@@ -198,14 +198,14 @@ export default function DocumentosCliente({
         <button
           onClick={() => abrir(archivo)}
           title={`Ver ${etiqueta}`}
-          className="w-8 h-8 rounded-lg border border-slate-200 bg-white flex items-center justify-center text-slate-500 hover:text-slate-800 hover:bg-slate-50 transition-all cursor-pointer shrink-0"
+          className="w-9 h-9 rounded-xl border border-linea bg-white flex items-center justify-center text-tinta-2 hover:text-tinta hover:bg-fondo transition-all cursor-pointer shrink-0"
         >
           <Eye className="w-3.5 h-3.5" />
         </button>
         <button
           onClick={() => downloadDocument(archivo.url, archivo.archivo, archivo.fileType)}
           title={`Descargar ${etiqueta}`}
-          className="w-8 h-8 rounded-lg border border-brand-200 bg-brand-50/40 flex items-center justify-center text-brand-600 hover:bg-brand-50 transition-all cursor-pointer shrink-0"
+          className="w-9 h-9 rounded-xl border border-brand-100 bg-brand-50/60 flex items-center justify-center text-brand-600 hover:bg-brand-50 transition-all cursor-pointer shrink-0"
         >
           <Download className="w-3.5 h-3.5" />
         </button>
@@ -233,37 +233,37 @@ El recibo no es un archivo guardado: se emite al vuelo desde el pago. Se descart
 
   const vacio = (mensaje: string) => (
     <div className="text-center py-20">
-      <FileText className="w-12 h-12 mx-auto mb-3 text-slate-300" />
-      <p className="text-xs text-slate-400 max-w-xs mx-auto leading-relaxed">{mensaje}</p>
+      <FileText className="w-12 h-12 mx-auto mb-3 text-linea" />
+      <p className="text-[13px] text-suave max-w-xs mx-auto leading-relaxed">{mensaje}</p>
     </div>
   );
 
   const thBase =
-    "px-4 py-3 text-[10px] font-black text-slate-400 tracking-wider uppercase whitespace-nowrap";
-  const tdBase = "px-4 py-3.5 text-sm text-slate-700 whitespace-nowrap";
+    "px-4 py-3 font-titulo text-[10.5px] font-bold text-suave tracking-wider uppercase whitespace-nowrap";
+  const tdBase = "px-4 py-3.5 text-sm text-tinta-2 whitespace-nowrap";
 
   const ayuda = PESTANAS.find((p) => p.id === pestana)?.ayuda;
 
   return (
     <div className="space-y-6">
       {/* Pestañas */}
-      <div className="flex flex-wrap gap-2">
+      <div className="inline-flex flex-wrap gap-1 p-1 rounded-2xl bg-white border border-linea">
         {PESTANAS.map((p) => {
           const activa = pestana === p.id;
           return (
             <button
               key={p.id}
               onClick={() => setPestana(p.id)}
-              className={`px-5 py-2.5 rounded-full text-xs font-bold transition-all border cursor-pointer flex items-center gap-2 ${
+              className={`px-5 py-2.5 rounded-xl font-titulo text-[13px] font-bold transition-all cursor-pointer flex items-center gap-2 ${
                 activa
-                  ? "bg-brand-600 border-brand-600 text-white shadow-sm"
-                  : "bg-white border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-slate-800"
+                  ? "bg-boton text-white shadow-boton"
+                  : "text-tinta-2 hover:bg-fondo hover:text-tinta"
               }`}
             >
               {p.etiqueta}
               <span
                 className={`text-[10px] font-black px-1.5 py-0.5 rounded-full ${
-                  activa ? "bg-white/20 text-white" : "bg-slate-100 text-slate-400"
+                  activa ? "bg-white/25 text-white" : "bg-fondo text-suave"
                 }`}
               >
                 {conteos[p.id]}
@@ -274,22 +274,101 @@ El recibo no es un archivo guardado: se emite al vuelo desde el pago. Se descart
       </div>
 
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <p className="text-xs text-slate-500 font-medium">{ayuda}</p>
+        <p className="text-[13px] text-tinta-2">{ayuda}</p>
         <div className="relative w-full sm:max-w-xs">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Buscar por cuota o fecha..."
-            className="w-full h-10 pl-10 pr-4 rounded-full border border-slate-200 bg-white text-sm text-slate-700 placeholder:text-slate-400 focus:outline-none focus:border-brand-300 focus:ring-2 focus:ring-brand-50 transition-all"
+            className="w-full h-11 pl-10 pr-4 rounded-2xl border border-linea bg-white text-sm text-tinta placeholder:text-suave focus:outline-none focus:border-brand-300 focus:ring-4 focus:ring-brand-500/10 transition-all"
           />
         </div>
       </div>
 
       {/* La tabla se desplaza dentro de su propio marco: en el teléfono la
           página nunca se mueve de lado. */}
-      <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
+      <div className="bg-white border border-linea rounded-[22px] overflow-hidden">
+        {/* En el celular, filas como en la app; desde tablet, la tabla. */}
+        <div className="md:hidden">
+          {pestana === "CUOTAS" &&
+            (cuotasFiltradas.length === 0
+              ? vacio(query ? "Ninguna cuota coincide con tu búsqueda." : "Todavía no hay cuotas pagadas registradas.")
+              : cuotasFiltradas.map((c: any, i: number) => (
+                  <div
+                    key={c.numero}
+                    className={`px-4 py-3.5 space-y-2.5 ${i < cuotasFiltradas.length - 1 ? "border-b border-linea-suave" : ""} ${c.noContada ? "bg-amber-50/70" : ""}`}
+                  >
+                    <div className="flex items-start gap-3">
+                      <span className="w-10 h-10 rounded-[13px] bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+                        <FileText className="w-[18px] h-[18px]" />
+                      </span>
+                      <div className="flex-1 min-w-0">
+                        <p className="font-titulo text-sm font-bold text-tinta">{c.etiqueta}</p>
+                        <p className="text-[12.5px] text-suave">
+                          Vence {formatFecha(c.vencimiento)} · Pagada {formatFecha(c.fechaPago)}
+                        </p>
+                        {c.noContada && (
+                          <p className="text-[11px] font-bold text-amber-700 mt-0.5">Tiene comprobante pero la ficha no la cuenta como pagada</p>
+                        )}
+                        {(c.lote || c.agrupadaCon) && (
+                          <p className="text-[11px] font-bold text-suave mt-0.5">
+                            {[c.lote, c.agrupadaCon && `Pagada con las cuotas ${c.agrupadaCon}`].filter(Boolean).join(" · ")}
+                          </p>
+                        )}
+                      </div>
+                      <span className="font-titulo text-sm font-bold text-tinta tabular-nums">{formatCLP(c.monto)}</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pl-[52px]">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11.5px] text-suave">Recibo</span>
+                        {acciones(c.recibo, "comprobante emitido", c, "recibo")}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11.5px] text-suave">Tu comprobante</span>
+                        {acciones(c.comprobante, "tu comprobante", c, "comprobante")}
+                      </div>
+                    </div>
+                  </div>
+                )))}
+          {pestana === "DOCUMENTOS" &&
+            (otrosFiltrados.length === 0
+              ? vacio(query ? "Ningún documento coincide con tu búsqueda." : "Todavía no hay documentos disponibles para tu cuenta.")
+              : otrosFiltrados.map((o: any, i: number) => (
+                  <div
+                    key={`${o.emitido?.url || o.nombre}-${i}`}
+                    className={`px-4 py-3.5 space-y-2.5 ${i < otrosFiltrados.length - 1 ? "border-b border-linea-suave" : ""}`}
+                  >
+                    <div className="flex items-start gap-3">
+                      <span className="w-10 h-10 rounded-[13px] bg-brand-50 text-brand-600 flex items-center justify-center shrink-0">
+                        <FileText className="w-[18px] h-[18px]" />
+                      </span>
+                      <div className="flex-1 min-w-0">
+                        <p className="font-titulo text-sm font-bold text-tinta">{o.nombre}</p>
+                        <p className="text-[12.5px] text-suave">
+                          {[o.tipo, formatFecha(o.fecha), o.lote].filter(Boolean).join(" · ")}
+                        </p>
+                      </div>
+                      {o.monto === null || o.monto === undefined ? null : (
+                        <span className="font-titulo text-sm font-bold text-tinta tabular-nums">{formatCLP(o.monto)}</span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pl-[52px]">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11.5px] text-suave">Documento</span>
+                        {acciones(o.emitido, "documento")}
+                      </div>
+                      {o.comprobante ? (
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11.5px] text-suave">Tu comprobante</span>
+                          {acciones(o.comprobante, "tu comprobante")}
+                        </div>
+                      ) : null}
+                    </div>
+                  </div>
+                )))}
+        </div>
+        <div className="hidden md:block overflow-x-auto">
           {pestana === "CUOTAS" &&
             (cuotasFiltradas.length === 0 ? (
               vacio(
@@ -300,7 +379,7 @@ El recibo no es un archivo guardado: se emite al vuelo desde el pago. Se descart
             ) : (
               <table className="w-full text-left border-collapse min-w-[820px]">
                 <thead>
-                  <tr className="bg-slate-50/60 border-b border-slate-100">
+                  <tr className="bg-fondo/70 border-b border-linea-suave">
                     <th className={thBase}>Cuota</th>
                     <th className={thBase}>Vencimiento</th>
                     <th className={thBase}>Fecha de pago</th>
@@ -309,7 +388,7 @@ El recibo no es un archivo guardado: se emite al vuelo desde el pago. Se descart
                     <th className={thBase}>Tu comprobante</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-linea-suave">
                   {cuotasFiltradas.map((c: any) => (
                     <tr
                       key={c.numero}
@@ -319,7 +398,7 @@ El recibo no es un archivo guardado: se emite al vuelo desde el pago. Se descart
                           : "hover:bg-slate-50/40"
                       }`}
                     >
-                      <td className={`${tdBase} font-bold text-slate-900`}>
+                      <td className={`${tdBase} font-titulo font-bold text-tinta`}>
                         {c.etiqueta}
                         {/* Solo la ve postventa: hay comprobante pero la ficha no
                             cuenta esta cuota como pagada. Alguna de las dos esta
@@ -339,7 +418,7 @@ El recibo no es un archivo guardado: se emite al vuelo desde el pago. Se descart
                       </td>
                       <td className={`${tdBase} text-slate-500`}>{formatFecha(c.vencimiento)}</td>
                       <td className={tdBase}>{formatFecha(c.fechaPago)}</td>
-                      <td className={`${tdBase} text-right font-bold text-slate-900`}>
+                      <td className={`${tdBase} text-right font-titulo font-bold text-tinta`}>
                         {formatCLP(c.monto)}
                       </td>
                       <td className={tdBase}>{acciones(c.recibo, "comprobante emitido", c, "recibo")}</td>
@@ -360,7 +439,7 @@ El recibo no es un archivo guardado: se emite al vuelo desde el pago. Se descart
             ) : (
               <table className="w-full text-left border-collapse min-w-[820px]">
                 <thead>
-                  <tr className="bg-slate-50/60 border-b border-slate-100">
+                  <tr className="bg-fondo/70 border-b border-linea-suave">
                     <th className={thBase}>Documento</th>
                     <th className={thBase}>Tipo</th>
                     <th className={thBase}>Fecha</th>
@@ -369,13 +448,13 @@ El recibo no es un archivo guardado: se emite al vuelo desde el pago. Se descart
                     <th className={thBase}>Tu comprobante</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-linea-suave">
                   {otrosFiltrados.map((o: any, i: number) => (
                     <tr
                       key={`${o.emitido?.url || o.nombre}-${i}`}
                       className="hover:bg-slate-50/40 transition-colors"
                     >
-                      <td className={`${tdBase} font-bold text-slate-900`}>
+                      <td className={`${tdBase} font-titulo font-bold text-tinta`}>
                         {o.nombre}
                         {o.lote && (
                           <span className="block text-[10px] font-bold text-slate-400 mt-0.5">
@@ -389,7 +468,7 @@ El recibo no es un archivo guardado: se emite al vuelo desde el pago. Se descart
                         </span>
                       </td>
                       <td className={`${tdBase} text-slate-500`}>{formatFecha(o.fecha)}</td>
-                      <td className={`${tdBase} text-right font-bold text-slate-900`}>
+                      <td className={`${tdBase} text-right font-titulo font-bold text-tinta`}>
                         {o.monto === null || o.monto === undefined ? (
                           <span className="text-slate-300 font-medium">—</span>
                         ) : (

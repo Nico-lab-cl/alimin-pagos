@@ -1,219 +1,231 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { 
-  Home, 
-  FileText, 
-  LogOut, 
-  Menu,
-  X,
-  ChevronRight,
-  Zap,
-  Bell,
-  MessageSquarePlus
-} from "lucide-react";
+import { CreditCard, FileText, Home, LogOut, MessageSquarePlus, type LucideIcon } from "lucide-react";
 import { signOut, useSession } from "next-auth/react";
 import { cn } from "@/lib/utils";
-import { toast } from "sonner";
-import { FeedbackFab, FeedbackModal } from "@/components/feedback/FeedbackWidget";
+import { FeedbackModal } from "@/components/feedback/FeedbackWidget";
 import LogoAlimin from "@/components/shared/LogoAlimin";
+import { iniciales, nombreVisible } from "@/components/cliente/ui";
 
-const menuItems = [
-  { href: "/user", label: "Dashboard", icon: Home },
+/**
+ * Marco del portal del cliente con el diseño de la app movil de clientes:
+ * fondo verde muy claro, tarjetas blancas y el boton "Pagar" destacado.
+ * En el computador la navegacion va en una barra lateral; en el celular, en
+ * la barra flotante de abajo, igual que en la app.
+ */
+
+const menu: { href: string; label: string; icon: LucideIcon }[] = [
+  { href: "/user", label: "Inicio", icon: Home },
+  { href: "/user/pay", label: "Pagar", icon: CreditCard },
   { href: "/user/documents", label: "Documentos", icon: FileText },
 ];
 
+function activo(pathname: string, href: string) {
+  return href === "/user" ? pathname === "/user" : pathname.startsWith(href);
+}
+
 export default function UserLayout({ children }: { children: React.ReactNode }) {
-  const [isOpen, setIsOpen] = useState(false);
-  const [scrolled, setScrolled] = useState(false);
-  // El formulario de sugerencias se abre desde tres lugares (botón flotante,
-  // menú móvil y footer), así que el estado vive acá, en el layout.
+  // El formulario de sugerencias se abre desde la barra lateral, el menú de la
+  // cuenta (celular) y el pie, así que el estado vive acá, en el layout.
   const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [menuCuenta, setMenuCuenta] = useState(false);
+  const refMenu = useRef<HTMLDivElement>(null);
   const { data: session } = useSession();
   const pathname = usePathname();
 
   useEffect(() => {
-    const handleScroll = () => setScrolled(window.scrollY > 20);
-    window.addEventListener("scroll", handleScroll);
-    return () => window.removeEventListener("scroll", handleScroll);
-  }, []);
-
-  useEffect(() => {
-    setIsOpen(false);
-  }, [pathname]);
+    if (!menuCuenta) return;
+    const cerrar = (e: MouseEvent) => {
+      if (refMenu.current && !refMenu.current.contains(e.target as Node)) setMenuCuenta(false);
+    };
+    document.addEventListener("mousedown", cerrar);
+    return () => document.removeEventListener("mousedown", cerrar);
+  }, [menuCuenta]);
 
   const handleSignOut = () => signOut({ callbackUrl: "/login" });
-
-  const userName = session?.user?.name || "Propietario";
-  const initials = userName
-    ? userName.split(" ").filter(Boolean).map((n: string) => n[0]).join("").substring(0, 2).toUpperCase()
-    : "US";
+  const userName = nombreVisible(session?.user?.name);
+  const initials = iniciales(session?.user?.name);
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col font-sans">
-      {/* Top Navbar */}
-      <nav className={cn(
-        "fixed top-0 left-0 right-0 z-50 transition-all duration-300 border-b bg-white",
-        scrolled ? "py-3 border-slate-200 shadow-sm" : "py-4 border-slate-100"
-      )}>
-        <div className="max-w-7xl mx-auto px-6 md:px-12 flex items-center justify-between">
-          {/* Logo Area */}
-          {/* El imagotipo trae la hoja y la palabra juntas. Antes eran la hoja
-              dentro de un recuadro mas la palabra escrita como texto, y la
-              tipografia no era la de la marca. */}
-          <Link href="/user" className="flex items-center active:scale-95 transition-transform">
-            <LogoAlimin
-              className="h-10 w-auto object-contain"
-              textClassName="text-lg font-bold tracking-tight text-slate-800 leading-none"
-              markClassName="w-9 h-9 object-contain"
-            />
-          </Link>
+    <div className="min-h-screen bg-fondo text-tinta font-texto">
+      {/* Barra lateral (computador) */}
+      <aside className="hidden lg:flex fixed inset-y-0 left-0 z-40 w-[264px] flex-col bg-white border-r border-linea px-5 py-7">
+        <Link href="/user" className="px-2 mb-9 active:scale-95 transition-transform w-fit">
+          <LogoAlimin
+            className="h-10 w-auto object-contain"
+            textClassName="font-titulo text-lg font-extrabold tracking-tight text-tinta leading-none"
+            markClassName="w-9 h-9 object-contain"
+          />
+        </Link>
 
-          {/* Desktop Navigation Links */}
-          <div className="hidden md:flex items-center gap-8">
-            {menuItems.map((item) => {
-              const isActive = pathname === item.href;
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
+        <nav className="flex flex-col gap-1.5" aria-label="Portal del cliente">
+          {menu.map((item) => {
+            const esActivo = activo(pathname, item.href);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                aria-current={esActivo ? "page" : undefined}
+                className={cn(
+                  "flex items-center gap-3 px-3 py-2.5 rounded-2xl font-titulo text-sm transition-all",
+                  esActivo ? "bg-brand-50 text-brand-700 font-extrabold" : "text-tinta-2 font-semibold hover:bg-fondo hover:text-tinta"
+                )}
+              >
+                <span
                   className={cn(
-                    "text-xs font-semibold uppercase tracking-wider transition-colors hover:text-brand-600",
-                    isActive ? "text-brand-600 border-b-2 border-brand-600 pb-1 -mb-1" : "text-slate-500"
+                    "w-9 h-9 rounded-xl flex items-center justify-center",
+                    esActivo ? (item.href === "/user/pay" ? "bg-boton text-white shadow-boton" : "bg-white text-brand-600 shadow-sm") : "text-suave"
                   )}
                 >
-                  {item.label}
-                </Link>
-              );
-            })}
-          </div>
+                  <item.icon className="w-[18px] h-[18px]" strokeWidth={esActivo ? 2.4 : 2} />
+                </span>
+                {item.label}
+              </Link>
+            );
+          })}
+        </nav>
 
-          {/* User & Session Status */}
-          <div className="flex items-center gap-4">
-            <div className="hidden sm:flex items-center gap-3">
-              <span className="text-xs text-slate-500">
-                ¡Hola, <span className="font-semibold text-slate-800">{userName}</span>! Bienvenido a tu hogar.
-              </span>
-              <div className="w-9 h-9 rounded-full bg-brand-50 border border-brand-100 flex items-center justify-center text-xs font-bold text-brand-600 shadow-sm select-none">
-                {initials}
-              </div>
+        <div className="mt-auto space-y-3">
+          <button
+            onClick={() => setFeedbackOpen(true)}
+            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-2xl font-titulo text-sm font-semibold text-tinta-2 hover:bg-fondo hover:text-tinta transition-all cursor-pointer"
+          >
+            <span className="w-9 h-9 rounded-xl flex items-center justify-center text-suave">
+              <MessageSquarePlus className="w-[18px] h-[18px]" />
+            </span>
+            Sugerencias
+          </button>
+          <div className="rounded-[20px] bg-fondo border border-linea-suave p-3 flex items-center gap-3">
+            <div className="w-10 h-10 rounded-full bg-hero text-white flex items-center justify-center font-titulo text-[13px] font-bold shrink-0 select-none">
+              {initials}
             </div>
-
-            <button 
+            <div className="flex-1 min-w-0">
+              <p className="font-titulo text-[13px] font-bold text-tinta truncate">{userName}</p>
+              <p className="text-[11.5px] text-suave">Propietario</p>
+            </div>
+            <button
               onClick={handleSignOut}
-              className="hidden sm:inline-block text-xs font-semibold text-slate-500 hover:text-red-600 transition-colors cursor-pointer"
+              title="Cerrar sesión"
+              aria-label="Cerrar sesión"
+              className="w-9 h-9 rounded-xl text-suave hover:text-red-700 hover:bg-red-50 flex items-center justify-center cursor-pointer"
             >
-              Cerrar Sesión
-            </button>
-
-            {/* Mobile Menu Toggle */}
-            <button 
-              onClick={() => setIsOpen(!isOpen)}
-              className="md:hidden p-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-600 active:scale-95 transition-transform"
-            >
-              <Menu className="w-5 h-5" />
+              <LogOut className="w-[18px] h-[18px]" />
             </button>
           </div>
         </div>
+      </aside>
+
+      {/* Barra de arriba (celular y tablet) */}
+      <header className="lg:hidden sticky top-0 z-40 bg-fondo/90 backdrop-blur-md border-b border-linea/60">
+        <div className="px-4 sm:px-6 h-16 flex items-center justify-between">
+          <Link href="/user" className="active:scale-95 transition-transform">
+            <LogoAlimin
+              className="h-9 w-auto object-contain"
+              textClassName="font-titulo text-base font-extrabold tracking-tight text-tinta leading-none"
+              markClassName="w-8 h-8 object-contain"
+            />
+          </Link>
+          <div className="relative" ref={refMenu}>
+            <button
+              onClick={() => setMenuCuenta((v) => !v)}
+              aria-expanded={menuCuenta}
+              aria-label="Mi cuenta"
+              className="w-10 h-10 rounded-full bg-hero text-white flex items-center justify-center font-titulo text-[13px] font-bold active:scale-95 transition-transform cursor-pointer"
+            >
+              {initials}
+            </button>
+            {menuCuenta ? (
+              <div className="absolute right-0 mt-2 w-64 bg-white rounded-2xl shadow-flotante border border-linea overflow-hidden animate-fade-in">
+                <div className="px-4 py-3 border-b border-linea-suave">
+                  <p className="text-[11px] text-suave">Hola,</p>
+                  <p className="font-titulo text-sm font-bold text-tinta truncate">{userName}</p>
+                </div>
+                <button
+                  onClick={() => {
+                    setMenuCuenta(false);
+                    setFeedbackOpen(true);
+                  }}
+                  className="w-full flex items-center gap-3 px-4 py-3 font-titulo text-sm font-semibold text-tinta hover:bg-fondo cursor-pointer"
+                >
+                  <MessageSquarePlus className="w-[18px] h-[18px] text-brand-600" /> Sugerencias
+                </button>
+                <button
+                  onClick={handleSignOut}
+                  className="w-full flex items-center gap-3 px-4 py-3 font-titulo text-sm font-semibold text-red-700 hover:bg-red-50 border-t border-linea-suave cursor-pointer"
+                >
+                  <LogOut className="w-[18px] h-[18px]" /> Cerrar sesión
+                </button>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      </header>
+
+      <div className="lg:pl-[264px] flex flex-col min-h-screen">
+        <main className="flex-1 w-full max-w-[1180px] mx-auto px-4 sm:px-6 lg:px-10 pt-4 sm:pt-6 lg:pt-10 pb-6 lg:pb-12">
+          {children}
+        </main>
+
+        <footer className="hidden lg:block border-t border-linea">
+          <div className="max-w-[1180px] mx-auto px-10 py-6 flex items-center justify-between gap-4 text-xs text-suave">
+            <div className="flex flex-wrap gap-5">
+              <button onClick={() => setFeedbackOpen(true)} className="hover:text-brand-600 cursor-pointer">Sugerencias</button>
+              <Link href="/legal?type=terms" className="hover:text-brand-600">Términos y Condiciones</Link>
+              <Link href="/legal?type=privacy" className="hover:text-brand-600">Privacidad</Link>
+              <Link href="/legal?type=support" className="hover:text-brand-600">Soporte</Link>
+            </div>
+            <p>Alimin Cobranzas v2.1.0 • © 2024 Todos los derechos reservados</p>
+          </div>
+        </footer>
+        <div className="lg:hidden pb-28 text-center text-[11px] text-suave space-x-3">
+          <Link href="/legal?type=terms" className="hover:text-brand-600">Términos</Link>
+          <Link href="/legal?type=privacy" className="hover:text-brand-600">Privacidad</Link>
+          <Link href="/legal?type=support" className="hover:text-brand-600">Soporte</Link>
+        </div>
+      </div>
+
+      {/* Barra flotante de abajo (celular y tablet), como la de la app */}
+      <nav
+        aria-label="Portal del cliente"
+        className="lg:hidden fixed left-4 right-4 sm:left-1/2 sm:right-auto sm:w-[420px] sm:-translate-x-1/2 bottom-[max(12px,env(safe-area-inset-bottom))] z-50 h-[68px] rounded-3xl bg-white border border-linea shadow-flotante flex items-center px-1.5"
+      >
+        {menu.map((item) => {
+          const esActivo = activo(pathname, item.href);
+          if (item.href === "/user/pay") {
+            return (
+              <div key={item.href} className="flex-1 flex justify-center">
+                <Link
+                  href={item.href}
+                  aria-current={esActivo ? "page" : undefined}
+                  className="-mt-9 w-[62px] h-[62px] rounded-[22px] bg-boton text-white border-[5px] border-white shadow-boton flex flex-col items-center justify-center gap-0.5 active:scale-95 transition-transform"
+                >
+                  <item.icon className="w-6 h-6" strokeWidth={2.3} />
+                  <span className="font-titulo text-[10px] font-bold">{item.label}</span>
+                </Link>
+              </div>
+            );
+          }
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              aria-current={esActivo ? "page" : undefined}
+              className={cn(
+                "flex-1 min-h-[56px] flex flex-col items-center justify-center gap-[3px] font-titulo text-[10.5px]",
+                esActivo ? "text-brand-600 font-extrabold" : "text-suave font-semibold"
+              )}
+            >
+              <item.icon className="w-[22px] h-[22px]" strokeWidth={esActivo ? 2.4 : 2} />
+              {item.label}
+            </Link>
+          );
+        })}
       </nav>
 
-      {/* Main Content Area */}
-      <main className="flex-1 pt-24 pb-16 px-6 md:px-12 max-w-7xl mx-auto w-full relative z-10">
-        {children}
-      </main>
-
-      {/* Mobile Navigation Drawer */}
-      {isOpen && (
-        <div className="fixed inset-0 z-50 md:hidden flex">
-          {/* Overlay */}
-          <div className="absolute inset-0 bg-black/30 backdrop-blur-sm" onClick={() => setIsOpen(false)} />
-          
-          {/* Drawer Panel */}
-          <div className="absolute right-0 top-0 bottom-0 w-64 bg-white border-l border-slate-200 p-6 flex flex-col justify-between shadow-2xl animate-slide-in">
-            <div className="space-y-6">
-              <div className="flex justify-between items-center pb-4 border-b border-slate-100">
-                <span className="font-bold text-slate-800">Menú</span>
-                <button onClick={() => setIsOpen(false)} className="p-1.5 text-slate-400 hover:text-slate-600">
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
-              {/* User Greeting (Mobile) */}
-              <div className="flex items-center gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
-                <div className="w-8 h-8 rounded-full bg-brand-50 border border-brand-200 flex items-center justify-center text-xs font-bold text-brand-700">
-                  {initials}
-                </div>
-                <div className="min-w-0">
-                  <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Hola</p>
-                  <p className="text-xs font-bold text-slate-800 truncate">{userName}</p>
-                </div>
-              </div>
-              
-              {/* Navigation Links */}
-              <nav className="flex flex-col gap-2">
-                {menuItems.map((item) => {
-                  const isActive = pathname === item.href;
-                  return (
-                    <Link
-                      key={item.href}
-                      href={item.href}
-                      className={cn(
-                        "flex items-center justify-between p-3 rounded-xl text-xs font-bold uppercase tracking-wider transition-all",
-                        isActive ? "bg-brand-50 text-brand-600 border border-brand-200" : "text-slate-600 hover:bg-slate-50"
-                      )}
-                    >
-                      <span className="flex items-center gap-2.5">
-                        <item.icon className="w-4 h-4" />
-                        {item.label}
-                      </span>
-                      <ChevronRight className="w-4 h-4 opacity-50" />
-                    </Link>
-                  );
-                })}
-
-                <button
-                  onClick={() => { setIsOpen(false); setFeedbackOpen(true); }}
-                  className="flex items-center justify-between p-3 rounded-xl text-xs font-bold uppercase tracking-wider text-brand-700 bg-brand-50 border border-brand-200 hover:bg-brand-100 transition-all cursor-pointer"
-                >
-                  <span className="flex items-center gap-2.5">
-                    <MessageSquarePlus className="w-4 h-4" />
-                    Sugerencias
-                  </span>
-                  <ChevronRight className="w-4 h-4 opacity-50" />
-                </button>
-              </nav>
-            </div>
-
-            {/* Logout button */}
-            <button 
-              onClick={handleSignOut}
-              className="w-full flex items-center justify-center gap-2 py-3 bg-red-50 hover:bg-red-100 border border-red-200 text-red-600 rounded-xl text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
-            >
-              <LogOut className="w-4 h-4" />
-              Cerrar Sesión
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Botón flotante + modal de sugerencias */}
-      <FeedbackFab onClick={() => setFeedbackOpen(true)} />
       <FeedbackModal open={feedbackOpen} onClose={() => setFeedbackOpen(false)} />
-
-      {/* Footer */}
-      <footer className="py-8 border-t border-slate-200 bg-white text-center text-xs text-slate-500 font-medium">
-        <div className="max-w-7xl mx-auto px-6 md:px-12 flex flex-col md:flex-row items-center justify-between gap-4">
-          <div className="flex flex-wrap gap-4">
-            <button onClick={() => setFeedbackOpen(true)} className="hover:text-brand-600 font-medium cursor-pointer">Sugerencias</button>
-            <Link href="/legal?type=terms" className="hover:text-brand-600">Términos y Condiciones</Link>
-            <Link href="/legal?type=privacy" className="hover:text-brand-600">Privacidad</Link>
-            <Link href="/legal?type=support" className="hover:text-brand-600">Soporte</Link>
-          </div>
-          <p>Alimin Cobranzas v2.1.0 • © 2024 Todos los derechos reservados</p>
-        </div>
-      </footer>
     </div>
   );
 }
