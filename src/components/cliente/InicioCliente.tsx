@@ -280,7 +280,7 @@ export default function InicioCliente({
           {/* Datos del plan, como el detalle de una cuenta en la app de un banco */}
           <div className="relative hidden sm:grid grid-cols-3 gap-2.5 mt-auto">
             {[
-              { etiqueta: "Valor cuota", valor: formatCLP(lot.valor_cuota) },
+              { etiqueta: "Valor cuota", valor: formatCLP(proxima?.cuotaUF?.total ?? lot.valor_cuota) },
               { etiqueta: "Cuotas restantes", valor: String(Math.max(0, lot.totalCuotas - lot.paidCuotas)) },
               {
                 etiqueta: proxima?.isOverdue ? "Vencida desde" : "Próximo vencimiento",

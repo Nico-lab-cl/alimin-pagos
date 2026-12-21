@@ -62,6 +62,71 @@ function parseRanges(raw: unknown): TramoCuota[] {
   }));
 }
 
+/**
+ * De que se compone la proxima cuota de una ficha con cuotas en UF. Se cobra con
+ * la UF del dia 5 del mes de la cuota (anexo); la UF de hoy va solo de referencia.
+ */
+function DesgloseCuotaUF({ client }: { client: any }) {
+  const cuotas: any[] = Array.isArray(client?.cuotasUF) ? client.cuotasUF : [];
+  const pagadas = client?.paidCuotas || 0;
+  const cuota = cuotas.find((c) => c.numero === pagadas + 1);
+  if (!cuota) return null;
+  const mora =
+    (client.overdueInstallments || []).find((i: any) => i.number === cuota.numero)?.penaltyAmount || 0;
+  const ufPendiente = cuotas.filter((c) => c.numero > pagadas).reduce((acc, c) => acc + c.uf, 0);
+  const hoy: { fecha: string; valor: number } | null = client.ufHoy ?? null;
+
+  return (
+    <div className="rounded-xl border border-brand-200 bg-brand-50/50 p-4 space-y-2 text-[11px]">
+      <p className="text-[9px] font-bold uppercase tracking-wider text-brand-700">
+        Detalle de la cuota #{cuota.numero}
+      </p>
+      <div className="flex items-start justify-between gap-3">
+        <span className="font-semibold text-slate-600">Cuota en pesos</span>
+        <span className="font-bold text-slate-800 whitespace-nowrap">{formatCLP(cuota.montoPesos)}</span>
+      </div>
+      <div className="flex items-start justify-between gap-3">
+        <span className="font-semibold text-slate-600">
+          {formatUF(cuota.uf)} × {formatValorUF(cuota.valorUF)}
+          <span className="block text-[10px] font-medium text-slate-500">
+            {cuota.estimado
+              ? `Estimada: la UF del ${fechaUFCorta(cuota.fechaUF)} aún no se publica`
+              : `UF del ${fechaUFCorta(cuota.fechaUF)}`}
+          </span>
+        </span>
+        <span className="font-bold text-slate-800 whitespace-nowrap">{formatCLP(cuota.montoUF)}</span>
+      </div>
+      {mora > 0 && (
+        <div className="flex items-start justify-between gap-3">
+          <span className="font-semibold text-red-600">Interés (mora)</span>
+          <span className="font-bold text-red-600 whitespace-nowrap">{formatCLP(mora)}</span>
+        </div>
+      )}
+      <div className="flex items-start justify-between gap-3 border-t border-brand-200 pt-2">
+        <span className="font-bold text-slate-800">Total a pagar</span>
+        <span className="text-sm font-bold text-slate-900 whitespace-nowrap">{formatCLP(cuota.total + mora)}</span>
+      </div>
+      {hoy && (
+        <div className="border-t border-brand-200 pt-2 space-y-1 text-[10px] text-slate-600">
+          <p>
+            <span className="font-bold">UF al {fechaUFCorta(hoy.fecha)}: {formatValorUF(hoy.valor)}</span> (referencia).
+            Con ella, {formatUF(cuota.uf)} son {formatCLP(Math.round(cuota.uf * hoy.valor))}.
+          </p>
+          <p>
+            Le quedan {formatUF(ufPendiente)} por pagar: {formatCLP(Math.round(ufPendiente * hoy.valor))} a esa UF.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Lo que vale la proxima cuota: con UF si la lleva, si no el Valor de Cuota. */
+function valorCuotaVigente(client: any): number {
+  const cuota = (client?.cuotasUF || []).find((c: any) => c.numero === (client.paidCuotas || 0) + 1);
+  return cuota ? cuota.total : client?.valor_cuota || 0;
+}
+
 interface ClientDetailViewProps {
   selectedClient: any;
   onBack: () => void;
@@ -1451,9 +1516,11 @@ export default function ClientDetailView({ selectedClient, onBack, onUpdate, pro
                 </div>
                 <div className="text-right">
                   <p className="text-[9px] font-bold text-slate-500 uppercase tracking-wider mb-0.5">Valor Cuota</p>
-                  <p className="text-sm font-bold text-slate-800">{formatCLP(selectedClient.valor_cuota)}</p>
+                  <p className="text-sm font-bold text-slate-800">{formatCLP(valorCuotaVigente(selectedClient))}</p>
                 </div>
               </div>
+
+              <DesgloseCuotaUF client={selectedClient} />
 
               {/* Bottom Dot indicators */}
               <div className="space-y-3">
@@ -1555,7 +1622,12 @@ export default function ClientDetailView({ selectedClient, onBack, onUpdate, pro
                     </div>
                     <div>
                       <p className="text-[9px] font-bold text-slate-400 uppercase tracking-wider mb-1">Valor de Cuota</p>
-                      <p className="text-sm font-bold text-slate-800">{formatCLP(selectedClient.valor_cuota)}</p>
+                      <p className="text-sm font-bold text-slate-800">{formatCLP(valorCuotaVigente(selectedClient))}</p>
+                      {valorCuotaVigente(selectedClient) !== (selectedClient.valor_cuota || 0) && (
+                        <p className="text-[10px] font-semibold text-slate-500 mt-0.5">
+                          Fuera del anexo: {formatCLP(selectedClient.valor_cuota)}
+                        </p>
+                      )}
                     </div>
                     <div>
                       <p className="text-[9px] font-bold text-slate-400 uppercase tracking-wider mb-1">Valor Última Cuota</p>
@@ -1608,6 +1680,8 @@ export default function ClientDetailView({ selectedClient, onBack, onUpdate, pro
                       )}
                     </div>
                   </div>
+
+                  <DesgloseCuotaUF client={selectedClient} />
 
                   {/* Fila 5: Removida según requerimiento */}
                 </div>
@@ -1842,7 +1916,9 @@ export default function ClientDetailView({ selectedClient, onBack, onUpdate, pro
                                 onChange={(e) => {
                                   const nuevos = [...financesForm.installment_ranges];
                                   const uf = Number(e.target.value.replace(",", "."));
-                                  nuevos[idx] = { ...nuevos[idx], uf: uf > 0 ? uf : undefined };
+                                  // El 0 se deja pasar: si se borrara, no se podria teclear "0.7252".
+                                  // Al guardar, un tramo con uf 0 queda sin UF.
+                                  nuevos[idx] = { ...nuevos[idx], uf: e.target.value === "" ? undefined : uf };
                                   setFinancesForm({ ...financesForm, installment_ranges: nuevos });
                                 }}
                                 className="w-24 bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-800 text-center focus:border-brand-500 outline-none"

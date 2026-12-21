@@ -58,6 +58,8 @@ export type ResultadoUF = {
   ufTotalClp: number;
   /** Suma de UF del plan. */
   ufTotal: number;
+  /** La UF de hoy (o la ultima conocida, con su fecha). Referencial: no se cobra con ella. */
+  ufHoy?: { fecha: string; valor: number } | null;
 };
 
 function parsear(raw: unknown): any[] {
@@ -227,7 +229,7 @@ async function pedirUF(fecha: string): Promise<{ valor: number; fuente: string }
  */
 export async function obtenerValoresUF(
   fechas: string[]
-): Promise<{ valores: Map<string, number>; ultimoValor: number | null }> {
+): Promise<{ valores: Map<string, number>; ultimoValor: number | null; ultimaFecha: string | null }> {
   const hoy = iso(getChileToday());
   const pedidas = [...new Set([...fechas, hoy])];
   const valores = new Map<string, number>();
@@ -286,20 +288,25 @@ export async function obtenerValoresUF(
 
   // 3) Ultimo valor conocido: el de hoy, o el mas reciente guardado.
   let ultimoValor: number | null = valores.get(hoy) ?? null;
+  let ultimaFecha: string | null = ultimoValor == null ? null : hoy;
   if (ultimoValor == null) {
     const conocidas = [...valores.entries()].filter(([f]) => f <= hoy).sort(([a], [b]) => (a < b ? 1 : -1));
     ultimoValor = conocidas[0]?.[1] ?? null;
+    ultimaFecha = conocidas[0]?.[0] ?? null;
   }
   if (ultimoValor == null && tablaDisponible) {
     try {
       const ultima = await prisma.valorUF.findFirst({ orderBy: { fecha: "desc" } });
-      if (ultima) ultimoValor = Number(ultima.valor);
+      if (ultima) {
+        ultimoValor = Number(ultima.valor);
+        ultimaFecha = iso(ultima.fecha);
+      }
     } catch {
       // sin valor conocido: las cuotas en UF quedan solo con su parte en pesos
     }
   }
 
-  return { valores, ultimoValor };
+  return { valores, ultimoValor, ultimaFecha };
 }
 
 /**
@@ -315,18 +322,19 @@ export async function resolverUFDeFichas(
   if (conUF.length === 0) return salida;
 
   const fechas = conUF.flatMap((f) => fechasUFDeFicha(f, dueDayProyecto(f)));
-  const { valores, ultimoValor } = await obtenerValoresUF(fechas);
+  const { valores, ultimoValor, ultimaFecha } = await obtenerValoresUF(fechas);
+  const ufHoy = ultimoValor != null && ultimaFecha ? { fecha: ultimaFecha, valor: ultimoValor } : null;
   for (const f of conUF) {
-    salida.set(
-      f.id,
-      resolverTramosUF(
+    salida.set(f.id, {
+      ...resolverTramosUF(
         f.installment_ranges,
         f.installment_start_date,
         f.due_day ?? dueDayProyecto(f),
         valores,
         ultimoValor
-      )
-    );
+      ),
+      ufHoy,
+    });
   }
   return salida;
 }

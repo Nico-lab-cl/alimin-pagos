@@ -536,6 +536,7 @@ export async function computePostventaData(projectSlug: string) {
         cuotasUF: uf?.cuotas ?? null,
         ufTotalClp: uf?.ufTotalClp ?? 0,
         ufTotal: uf?.ufTotal ?? 0,
+        ufHoy: uf?.ufHoy ?? null,
         valorTotalPesos: lot.price_total_clp || 0,
         debt_start_date: res.debt_start_date,
         debt_end_date: res.debt_end_date,
