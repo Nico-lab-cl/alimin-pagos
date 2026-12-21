@@ -15,6 +15,7 @@ import { memoryCache } from "@/lib/cache";
 import { detectarFichasFantasma } from "@/lib/fichasDuplicadas";
 import { coTitularesPorReserva } from "@/lib/coTitulares";
 import { tipoDeMora } from "@/lib/moraTipo";
+import { resolverUFDeFichas } from "@/lib/cuotasUF";
 
 const CACHE_TTL = 300; // 5 minutes
 
@@ -64,6 +65,13 @@ export async function computePostventaData(projectSlug: string) {
 
     const coTitulares = await coTitularesPorReserva(allReservations.map((r) => r.id));
 
+    // Fichas con cuotas en UF (anexo de repactacion): sus tramos se calculan
+    // con la UF del dia 5 de cada mes. Las demas no cambian. Ver lib/cuotasUF.ts.
+    const ufPorFicha = await resolverUFDeFichas(
+      allReservations,
+      () => project.due_day_of_month ?? 5
+    );
+
     const currentDate = getChileToday();
     const fiveDaysFromNow = new Date(currentDate);
     fiveDaysFromNow.setDate(fiveDaysFromNow.getDate() + 5);
@@ -82,11 +90,14 @@ export async function computePostventaData(projectSlug: string) {
 
       // Calculate installments total using ranges if available (Nominal Investment)
       let calculatedCuotasTotal = 0;
-      const ranges = res.installment_ranges
-        ? (typeof res.installment_ranges === "string"
-            ? JSON.parse(res.installment_ranges)
-            : res.installment_ranges)
-        : [];
+      const uf = ufPorFicha.get(res.id);
+      const ranges = uf
+        ? uf.rangos
+        : res.installment_ranges
+          ? (typeof res.installment_ranges === "string"
+              ? JSON.parse(res.installment_ranges)
+              : res.installment_ranges)
+          : [];
       for (let i = 1; i <= paidCuotas; i++) {
         const range = (ranges as any[]).find((r: any) => {
           const from = Number(r.from ?? r.start ?? 0);
@@ -99,7 +110,9 @@ export async function computePostventaData(projectSlug: string) {
       }
 
       const extraPaid = res.extra_paid_amount || 0;
-      const totalToPay = lot.price_total_clp || 0;
+      // Con cuotas en UF, el Valor total del lote guarda solo la parte en pesos;
+      // la parte en UF (convertida mes a mes) va encima.
+      const totalToPay = (lot.price_total_clp || 0) + (uf?.ufTotalClp || 0);
 
       let totalPaid: number;
       let pendingBalance: number;
@@ -141,7 +154,7 @@ export async function computePostventaData(projectSlug: string) {
       let nextDueDate: Date | null = null;
       let lateDays = 0;
       let penaltyAmount = 0;
-      let overdueInstallments: { number: number; dueDate: string; interestStartDate: string; monthName: string; lateDays: number; penaltyAmount: number; moraCredit: number; baseAmount: number }[] = [];
+      let overdueInstallments: { number: number; dueDate: string; interestStartDate: string; monthName: string; lateDays: number; penaltyAmount: number; moraCredit: number; baseAmount: number; cuotaUF: import("@/lib/cuotasUF").CuotaUF | null }[] = [];
       const activeDailyPenalty = res.daily_penalty ?? project.daily_penalty_amount ?? 10000;
       // Lomas del Mar usa la formula de mora identica a aliminlomasdelmar.com
       // (ver calculateLomasInterest): sin "+1 dia", ancla -1 con fecha de deuda,
@@ -356,6 +369,7 @@ export async function computePostventaData(projectSlug: string) {
               penaltyAmount: Math.max(0, autoPenaltyForThis - instMoraCredits),
               moraCredit: instMoraCredits,
               baseAmount: installmentBaseAmount,
+              cuotaUF: uf?.cuotas.find((c) => c.numero === installmentNumber) ?? null,
             });
           } else {
             // Stop once we hit installments that are not overdue
@@ -514,7 +528,15 @@ export async function computePostventaData(projectSlug: string) {
         internalStatus: res.status,
         isMultiLot: res.is_multilote || false,
         installment_start_date: res.installment_start_date,
+        // Los tramos TAL COMO ESTAN GUARDADOS (el formulario de la ficha los
+        // edita). Para calcular montos usar rangosCalculo, que trae la UF ya
+        // pasada a pesos en las fichas con cuotas en UF.
         installment_ranges: res.installment_ranges,
+        rangosCalculo: uf ? uf.rangos : res.installment_ranges,
+        cuotasUF: uf?.cuotas ?? null,
+        ufTotalClp: uf?.ufTotalClp ?? 0,
+        ufTotal: uf?.ufTotal ?? 0,
+        valorTotalPesos: lot.price_total_clp || 0,
         debt_start_date: res.debt_start_date,
         debt_end_date: res.debt_end_date,
         next_payment_date: res.next_payment_date,

@@ -97,7 +97,7 @@ export function installmentAmount(client: any): number {
 
   let ranges: any[] = [];
   try {
-    const raw = client?.installment_ranges;
+    const raw = client?.rangosCalculo ?? client?.installment_ranges;
     const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
     if (Array.isArray(parsed)) ranges = parsed;
   } catch {

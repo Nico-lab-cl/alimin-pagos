@@ -5,6 +5,7 @@ import { usuarioDeLaPeticion } from "@/lib/movil/http";
 import { prisma } from "@/lib/prisma";
 import { puedeVerReserva } from "@/lib/coTitulares";
 import { getInstallmentDueDate, getNominalInstallmentAmount } from "@/lib/financials";
+import { aplicarUFEnFichas } from "@/lib/cuotasUF";
 import { getReceiptLegalInfo } from "@/lib/receiptLegalInfo";
 import {
   receiptFileType,
@@ -77,6 +78,8 @@ export async function GET(
         reservation.installment_start_date || reservation.created_at || new Date();
       const dueDay = reservation.due_day || undefined;
       const installmentDueDate = getInstallmentDueDate(startDate, installmentNumber, dueDay);
+      // Cuota con parte en UF: el recibo dice lo que valio con la UF de su mes.
+      await aplicarUFEnFichas([reservation], (r) => r.project?.due_day_of_month ?? 5);
       const amount = getNominalInstallmentAmount(
         reservation.installment_ranges,
         installmentNumber,

@@ -15,6 +15,7 @@ import {
 import { memoryCache } from "@/lib/cache";
 import { construirDocumentosCliente } from "@/lib/documentosCliente";
 import { filtroReservasDelUsuario } from "@/lib/coTitulares";
+import { aplicarUFEnFichas } from "@/lib/cuotasUF";
 import { montoMaximoTarjeta, tarjetaHabilitadaPara } from "@/lib/pasarela/habilitacion";
 
 /**
@@ -92,6 +93,9 @@ export async function cargarTerrenosDelUsuario(userId: string) {
       if (!actual || esFichaVigente(res, actual)) porLote.set(res.lot_id, res);
     }
     const reservasVigentes = [...porLote.values()];
+    // Cuotas en UF (anexo de repactacion): los tramos pasan a pesos con la UF
+    // del dia 5 de cada mes. Aca solo se lee; nada de esto vuelve a la base.
+    await aplicarUFEnFichas(reservasVigentes, (r) => r.project?.due_day_of_month ?? 5);
 
     const lots = reservasVigentes.map((res) => {
       const lot = res.lot;
@@ -151,7 +155,8 @@ export async function cargarTerrenosDelUsuario(userId: string) {
       // As requested, we always include the full Pie amount.
       const extraPaid = res.extra_paid_amount || 0;
       const totalPaid = calculatedCuotasTotal + pieAmount + extraPaid;
-      const totalToPay = lot.price_total_clp || 0;
+      // Con cuotas en UF el Valor total guarda solo la parte en pesos.
+      const totalToPay = (lot.price_total_clp || 0) + (res.uf_total_clp || 0);
       
       // Saldo Remanente = Compromiso Total - Total Invertido (Positive as requested)
       const pendingBalance = totalToPay - totalPaid;
@@ -448,7 +453,9 @@ export async function cargarTerrenosDelUsuario(userId: string) {
             lateDays: installmentLateDays,
             dailyPenalty: hasPenalty ? dailyPenaltyRate : 0,
             isOverdue,
-            isGracePeriod
+            isGracePeriod,
+            // Cuota con parte en UF: de que se compone baseAmount.
+            cuotaUF: (res.cuotas_uf || []).find((c: any) => c.numero === installmentNumber) ?? null,
           });
         }
       }

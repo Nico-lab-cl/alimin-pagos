@@ -347,12 +347,35 @@ export default function PagoCliente({
                     </div>
                     <span className="font-titulo text-sm font-bold text-tinta tabular-nums">{formatCLP(base + (c.penaltyAmount || 0))}</span>
                   </div>
-                  <div className="flex justify-between gap-3 text-[12.5px] text-suave">
-                    <span>
-                      Cuota base · {c.isOverdue ? "venció" : "vence"} {fechaCorta(c.interestStartDate || c.dueDate)}
-                    </span>
-                    <span className="tabular-nums">{formatCLP(base)}</span>
-                  </div>
+                  {c.cuotaUF ? (
+                    <>
+                      {/* Cuota con parte en UF (anexo): la cuota en pesos y las
+                          UF pasadas a pesos con la UF del dia 5 de ese mes. */}
+                      <div className="flex justify-between gap-3 text-[12.5px] text-suave">
+                        <span>
+                          Cuota base · {c.isOverdue ? "venció" : "vence"} {fechaCorta(c.interestStartDate || c.dueDate)}
+                        </span>
+                        <span className="tabular-nums">{formatCLP(c.cuotaUF.montoPesos)}</span>
+                      </div>
+                      <div className="flex justify-between gap-3 text-[12.5px] text-suave">
+                        <span>
+                          Cuota UF · {c.cuotaUF.uf.toLocaleString("es-CL", { maximumFractionDigits: 4 })} UF ×{" "}
+                          {c.cuotaUF.valorUF != null
+                            ? `$${c.cuotaUF.valorUF.toLocaleString("es-CL", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                            : "UF pendiente"}
+                          {c.cuotaUF.estimado ? " (estimada)" : ` (UF del ${fechaCorta(c.cuotaUF.fechaUF + "T12:00:00Z")})`}
+                        </span>
+                        <span className="tabular-nums">{formatCLP(c.cuotaUF.montoUF)}</span>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="flex justify-between gap-3 text-[12.5px] text-suave">
+                      <span>
+                        Cuota base · {c.isOverdue ? "venció" : "vence"} {fechaCorta(c.interestStartDate || c.dueDate)}
+                      </span>
+                      <span className="tabular-nums">{formatCLP(base)}</span>
+                    </div>
+                  )}
                   {c.penaltyAmount > 0 || c.lateDays > 0 ? (
                     <div className="flex justify-between gap-3 text-[12.5px] text-red-700">
                       <span>
@@ -418,7 +441,9 @@ export default function PagoCliente({
               <div className="pt-2 space-y-1.5 text-[13px]">
                 <div className="flex justify-between gap-3 text-tinta-2">
                   <span>
-                    Cuotas ({realCuotas.length} × {formatCLP(realCuotas[0]?.baseAmount || realCuotas[0]?.amount || 0)})
+                    {realCuotas.length > 1 && realCuotas.some((c: any) => c.cuotaUF)
+                      ? `Cuotas (${realCuotas.length}, con UF)`
+                      : `Cuotas (${realCuotas.length} × ${formatCLP(realCuotas[0]?.baseAmount || realCuotas[0]?.amount || 0)})`}
                   </span>
                   <span className="font-titulo font-bold text-tinta tabular-nums">{formatCLP(cuotasBaseSum)}</span>
                 </div>

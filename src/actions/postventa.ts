@@ -38,6 +38,7 @@ import { faltantesParaContrato, rutConPuntos } from "@/lib/clienteContrato";
 import { esClienteDePrueba } from "@/lib/clientesPrueba";
 import { calculateCurrentMoraOwed, getMoraBreakdownText } from "@/lib/moraVigente";
 import { aplicarAprobacionComprobante } from "@/lib/aprobacionComprobante";
+import { aplicarUFEnFichas } from "@/lib/cuotasUF";
 import { sinAccesoAlProyecto } from "@/lib/accesoProyecto";
 import { montoMaximoTarjeta, tarjetaHabilitadaPara } from "@/lib/pasarela/habilitacion";
 
@@ -833,6 +834,7 @@ export async function getAllReceipts(projectSlug: string) {
         oculto_motivo: true,
         reservation: {
           select: {
+            id: true,
             name: true,
             last_name: true,
             email: true,
@@ -863,6 +865,13 @@ export async function getAllReceipts(projectSlug: string) {
         },
       },
     });
+
+    // Cuotas en UF: el valor sugerido de la proxima cuota lleva la UF del dia 5
+    // de su mes. Solo para mostrar; la bandeja no guarda estos tramos.
+    await aplicarUFEnFichas(
+      receipts.map((r) => r.reservation).filter(Boolean),
+      (r) => r.project?.due_day_of_month ?? 5
+    );
 
     // Pagos con tarjeta (Banchile): no traen archivo, los respalda el banco. Se
     // marcan para que la bandeja no pida un comprobante que no existe. Si la
@@ -1927,6 +1936,9 @@ export async function registerManualPayment(
     });
 
     if (!res) return { error: "Reserva no encontrada" };
+    // Cuotas en UF: lo esperado de la cuota lleva la UF del dia 5 de su mes.
+    // Solo el objeto leido; aca no se guardan los tramos.
+    await aplicarUFEnFichas([res], (r) => r.project?.due_day_of_month ?? 5);
 
     const paymentDate = new Date(data.paidAt + "T12:00:00");
     const receiptId = crypto.randomUUID();
@@ -2032,7 +2044,14 @@ export async function registerManualPayment(
       );
       if (range) expectedCuotaBase = Number(range.amount);
 
-      const totalExpectedPerCuota = expectedCuotaBase * data.installmentsCount;
+      // Con cuotas en UF cada cuota vale distinto: se suman una por una.
+      let totalExpectedPerCuota = expectedCuotaBase * data.installmentsCount;
+      if ((res as any).cuotas_uf) {
+        totalExpectedPerCuota = 0;
+        for (let n = nextInstNum; n < nextInstNum + data.installmentsCount; n++) {
+          totalExpectedPerCuota += getNominalInstallmentAmount(res.installment_ranges, n, res.lot.valor_cuota || 0);
+        }
+      }
       // Mora de SOLO la(s) cuota(s) que se estan pagando ahora, A LA FECHA DEL
       // PAGO (no "hoy", no la mora de TODA la reserva). Si se usara la mora
       // agregada de toda la reserva, un pago que cubre exactamente la cuota +
@@ -2286,6 +2305,8 @@ export async function getClientPOV(reservationId: string) {
     });
 
     if (!res) return { error: "Reservación no encontrada" };
+    // Cuotas en UF: igual que en la pantalla del cliente (lib/terrenosCliente.ts).
+    await aplicarUFEnFichas([res], (r) => r.project?.due_day_of_month ?? 5);
 
     const lot = res.lot;
     const project = res.project;
@@ -2341,7 +2362,8 @@ export async function getClientPOV(reservationId: string) {
 
     const extraPaid = res.extra_paid_amount || 0;
     const totalPaid = calculatedCuotasTotal + pieAmount + extraPaid;
-    const totalToPay = lot.price_total_clp || 0;
+    // Con cuotas en UF el Valor total guarda solo la parte en pesos.
+    const totalToPay = (lot.price_total_clp || 0) + ((res as any).uf_total_clp || 0);
     const pendingBalance = totalToPay - totalPaid;
 
     // Calculate Acquisition Progress based on milestones (Steps in the plan)
@@ -2615,7 +2637,8 @@ export async function getClientPOV(reservationId: string) {
           lateDays: installmentLateDays,
           dailyPenalty: hasPenalty ? activeDailyPenalty : 0,
           isOverdue,
-          isGracePeriod
+          isGracePeriod,
+          cuotaUF: ((res as any).cuotas_uf || []).find((c: any) => c.numero === installmentNumber) ?? null,
         });
       }
 

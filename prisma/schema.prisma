@@ -721,3 +721,17 @@ model PagoPasarela {
   @@map("pagos_pasarela")
   @@schema("pagos")
 }
+
+/// Valor de la UF de un dia (migracion 21). Es el registro de que UF se uso
+/// para convertir cada cuota en UF de un anexo (ver src/lib/cuotasUF.ts). Si
+/// la tabla aun no existe, el portal pide el valor a la fuente y no lo guarda.
+model ValorUF {
+  fecha      DateTime  @id @db.Date
+  valor      Decimal   @db.Decimal(12, 2)
+  /// findic.cl, mindicador.cl o "manual".
+  fuente     String    @db.VarChar(30)
+  created_at DateTime? @default(now()) @db.Timestamptz(6)
+
+  @@map("valores_uf")
+  @@schema("pagos")
+}

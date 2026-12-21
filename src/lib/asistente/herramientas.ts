@@ -211,7 +211,7 @@ async function verCliente(u: UsuarioAsistente, entrada: z.infer<typeof entradaVe
         n === c.paidCuotas + 1 && c.next_payment_date
           ? new Date(c.next_payment_date)
           : getInstallmentDueDate(c.installment_start_date, n, c.due_day);
-      proximas.push({ numero: n, vence: fecha(vence), monto: getNominalInstallmentAmount(c.installment_ranges, n, c.valor_cuota) });
+      proximas.push({ numero: n, vence: fecha(vence), monto: getNominalInstallmentAmount(c.rangosCalculo ?? c.installment_ranges, n, c.valor_cuota) });
     }
   }
 

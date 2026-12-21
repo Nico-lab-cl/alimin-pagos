@@ -12,7 +12,8 @@
  * No llama revalidatePath: eso queda en quien la llama.
  */
 import { prisma } from "@/lib/prisma";
-import { MODO_PACTADO, getChileToday, getSantiagoUTCDate } from "@/lib/financials";
+import { MODO_PACTADO, getChileToday, getSantiagoUTCDate, getNominalInstallmentAmount } from "@/lib/financials";
+import { aplicarUFEnFichas } from "@/lib/cuotasUF";
 import { memoryCache } from "@/lib/cache";
 import { notifyPaymentApproved } from "@/lib/whatsappPaymentNotice";
 import { usuariosCoTitulares } from "@/lib/coTitulares";
@@ -41,6 +42,13 @@ export async function aplicarAprobacionComprobante(
   });
 
   if (!receipt) return { error: "Comprobante no encontrado" };
+
+  // Cuotas en UF (anexo de repactacion): lo esperado de cada cuota incluye la
+  // UF del dia 5 de su mes. Solo cambia el objeto leido; la transaccion de
+  // abajo no guarda los tramos.
+  if (receipt.reservation) {
+    await aplicarUFEnFichas([receipt.reservation], (r) => r.project?.due_day_of_month ?? 5);
+  }
 
   // Fecha en que el cliente efectivamente pagó. La declarada manda; si no
   // viene, se cae a la de subida del comprobante — que ya era mejor que la de
@@ -141,7 +149,15 @@ export async function aplicarAprobacionComprobante(
       const range = (ranges as any[]).find((r: any) => nextInstNum >= Number(r.from) && nextInstNum <= Number(r.to));
       if (range) expectedCuotaBase = Number(range.amount);
 
-      const totalExpectedPerCuota = expectedCuotaBase * (installmentsInReceipt);
+      // Con cuotas en UF cada cuota vale distinto (cambia la UF del mes): se
+      // suman una por una. Sin UF queda igual que siempre.
+      let totalExpectedPerCuota = expectedCuotaBase * (installmentsInReceipt);
+      if ((res as any).cuotas_uf) {
+        totalExpectedPerCuota = 0;
+        for (let n = nextInstNum; n < nextInstNum + installmentsInReceipt; n++) {
+          totalExpectedPerCuota += getNominalInstallmentAmount(res.installment_ranges, n, res.lot.valor_cuota || 0);
+        }
+      }
       // Mora REAL que debía A LA FECHA DEL PAGO (automática + fija, menos los
       // abonos de mora ya hechos). Lo único que cambia respecto de antes es la
       // fecha de corte: sigue siendo el mismo cálculo, así que una multa

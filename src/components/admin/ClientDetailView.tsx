@@ -30,7 +30,18 @@ import { cn } from "@/lib/utils";
 // Los tramos de cuota (`installment_ranges`) vienen de la base como JSON, a
 // veces ya parseado y a veces como texto. Devuelve siempre una lista con los
 // numeros saneados, para que el formulario no tenga que adivinar.
-type TramoCuota = { from: number; to: number; amount: number };
+// `uf` (opcional): parte en UF de cada cuota del tramo, que se suma al monto
+// en pesos con la UF del dia 5 del mes de la cuota (ver lib/cuotasUF.ts).
+type TramoCuota = { from: number; to: number; amount: number; uf?: number };
+
+const formatUF = (n: number) =>
+  `${n.toLocaleString("es-CL", { minimumFractionDigits: 4, maximumFractionDigits: 4 })} UF`;
+const formatValorUF = (n: number | null) =>
+  n == null ? "sin valor" : `$${n.toLocaleString("es-CL", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const fechaUFCorta = (iso: string) => {
+  const [y, m, d] = iso.split("-");
+  return `${d}-${m}-${y}`;
+};
 
 function parseRanges(raw: unknown): TramoCuota[] {
   if (!raw) return [];
@@ -47,6 +58,7 @@ function parseRanges(raw: unknown): TramoCuota[] {
     from: Number(r?.from ?? r?.start ?? 0) || 0,
     to: Number(r?.to ?? r?.end ?? 0) || 0,
     amount: Number(r?.amount ?? r?.value ?? 0) || 0,
+    ...(Number(r?.uf) > 0 ? { uf: Number(r?.uf) } : {}),
   }));
 }
 
@@ -505,7 +517,12 @@ export default function ClientDetailView({ selectedClient, onBack, onUpdate, pro
         // reves (hasta < desde) no lo usaria nadie al calcular y solo ensucia
         // la ficha.
         installment_ranges: financesForm.installment_ranges
-          .map((r) => ({ from: Number(r.from), to: Number(r.to), amount: Number(r.amount) }))
+          .map((r) => ({
+            from: Number(r.from),
+            to: Number(r.to),
+            amount: Number(r.amount),
+            ...(Number(r.uf) > 0 ? { uf: Number(r.uf) } : {}),
+          }))
           .filter((r) => r.from > 0 && r.to >= r.from && r.amount > 0),
       });
 
@@ -1767,7 +1784,7 @@ export default function ClientDetailView({ selectedClient, onBack, onUpdate, pro
                       </button>
                     </div>
                     <p className="text-[10px] text-slate-400 font-medium leading-relaxed">
-                      Las cuotas que no esten en ningun tramo valen {formatCLP(financesForm.valor_cuota)}. Para descontarle un saldo a favor a una cuota puntual, pon la misma cuota en Desde y Hasta con el monto rebajado.
+                      Las cuotas que no esten en ningun tramo valen {formatCLP(financesForm.valor_cuota)}. Para descontarle un saldo a favor a una cuota puntual, pon la misma cuota en Desde y Hasta con el monto rebajado. Si el tramo tiene UF por cuota (anexo de repactacion), cada cuota vale el monto en pesos mas esas UF con el valor del dia 5 de su mes; en ese caso el Valor total del lote lleva solo la parte en pesos.
                     </p>
                     {financesForm.installment_ranges.length === 0 ? (
                       <p className="text-xs text-slate-400 italic">Todas las cuotas valen lo mismo.</p>
@@ -1814,6 +1831,23 @@ export default function ClientDetailView({ selectedClient, onBack, onUpdate, pro
                                 className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-800 focus:border-brand-500 outline-none"
                               />
                             </div>
+                            <div className="space-y-1">
+                              <label className="text-[9px] font-bold uppercase tracking-wider text-slate-400" title="UF por cuota, se suma al monto con la UF del dia 5 del mes de cada cuota">+ UF por cuota</label>
+                              <input
+                                type="number"
+                                step="0.0001"
+                                min="0"
+                                value={range.uf ?? ""}
+                                placeholder="0"
+                                onChange={(e) => {
+                                  const nuevos = [...financesForm.installment_ranges];
+                                  const uf = Number(e.target.value.replace(",", "."));
+                                  nuevos[idx] = { ...nuevos[idx], uf: uf > 0 ? uf : undefined };
+                                  setFinancesForm({ ...financesForm, installment_ranges: nuevos });
+                                }}
+                                className="w-24 bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-800 text-center focus:border-brand-500 outline-none"
+                              />
+                            </div>
                             <button
                               type="button"
                               title="Quitar tramo"
@@ -1835,6 +1869,62 @@ export default function ClientDetailView({ selectedClient, onBack, onUpdate, pro
                 </div>
               )}
             </div>
+
+            {/* Cuotas con parte en UF (anexo de repactacion): cada mes, la cuota
+                en pesos mas las UF pasadas a pesos con la UF del dia 5. */}
+            {Array.isArray(selectedClient.cuotasUF) && selectedClient.cuotasUF.length > 0 && (
+              <div className="rounded-2xl bg-white border border-slate-200 shadow-sm p-6 space-y-4">
+                <div className="flex items-start justify-between gap-3 flex-wrap">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-800">Cuotas en UF (anexo)</h3>
+                    <p className="text-[11px] text-slate-500 font-medium mt-1 leading-relaxed">
+                      {selectedClient.cuotasUF.length} cuotas, {formatUF(selectedClient.ufTotal || 0)} en total. Cada mes se cobra la cuota en pesos más las UF con el valor del día 5 de ese mes. Los meses cuya UF aún no se publica van estimados con la última UF conocida.
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Valor total: pesos + UF</p>
+                    <p className="text-xs font-bold text-slate-700">
+                      {formatCLP(selectedClient.valorTotalPesos || 0)} + {formatCLP(selectedClient.ufTotalClp || 0)}
+                    </p>
+                  </div>
+                </div>
+                <div className="max-h-80 overflow-y-auto border border-slate-100 rounded-xl">
+                  <table className="w-full text-[11px]">
+                    <thead className="bg-slate-50 text-slate-400 uppercase text-[9px] tracking-wider sticky top-0">
+                      <tr>
+                        <th className="text-left px-3 py-2">Cuota</th>
+                        <th className="text-left px-3 py-2">UF del día</th>
+                        <th className="text-right px-3 py-2">Pesos</th>
+                        <th className="text-right px-3 py-2">UF</th>
+                        <th className="text-right px-3 py-2">UF en $</th>
+                        <th className="text-right px-3 py-2">Total mes</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {selectedClient.cuotasUF.map((c: any) => {
+                        const pagada = c.numero <= (selectedClient.paidCuotas || 0);
+                        return (
+                          <tr key={c.numero} className={cn("border-t border-slate-100", pagada && "text-slate-400")}>
+                            <td className="px-3 py-2 font-bold">
+                              {c.numero}
+                              {pagada && <span className="ml-1 text-[9px] font-semibold text-emerald-600">pagada</span>}
+                            </td>
+                            <td className="px-3 py-2">
+                              {fechaUFCorta(c.fechaUF)} · {formatValorUF(c.valorUF)}
+                              {c.estimado && <span className="ml-1 text-[9px] font-semibold text-amber-600">estimada</span>}
+                            </td>
+                            <td className="px-3 py-2 text-right">{formatCLP(c.montoPesos)}</td>
+                            <td className="px-3 py-2 text-right">{formatUF(c.uf)}</td>
+                            <td className="px-3 py-2 text-right">{formatCLP(c.montoUF)}</td>
+                            <td className="px-3 py-2 text-right font-bold text-slate-800">{formatCLP(c.total)}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
 
             {/* Progreso de Pago Progress Bar Card */}
             <div className="rounded-2xl bg-white border border-slate-200 shadow-sm p-6 space-y-6">
@@ -1985,10 +2075,28 @@ export default function ClientDetailView({ selectedClient, onBack, onUpdate, pro
                                 </span>
                               </div>
                               <div className="mt-3 pt-3 border-t border-slate-100 space-y-1">
-                                <div className="flex items-center justify-between text-[11px]">
-                                  <span className="text-slate-500 font-semibold">Cuota base</span>
-                                  <span className="text-slate-700 font-bold">{formatCLP(inst.baseAmount || 0)}</span>
-                                </div>
+                                {inst.cuotaUF ? (
+                                  <>
+                                    <div className="flex items-center justify-between text-[11px]">
+                                      <span className="text-slate-500 font-semibold">Cuota en pesos</span>
+                                      <span className="text-slate-700 font-bold">{formatCLP(inst.cuotaUF.montoPesos)}</span>
+                                    </div>
+                                    <div className="flex items-center justify-between text-[11px]">
+                                      <span className="text-slate-500 font-semibold">
+                                        {formatUF(inst.cuotaUF.uf)} × {formatValorUF(inst.cuotaUF.valorUF)}{" "}
+                                        <span className="font-medium text-slate-400">
+                                          ({inst.cuotaUF.estimado ? "estimada: la UF del " : "UF del "}{fechaUFCorta(inst.cuotaUF.fechaUF)}{inst.cuotaUF.estimado ? " aún no se publica" : ""})
+                                        </span>
+                                      </span>
+                                      <span className="text-slate-700 font-bold">{formatCLP(inst.cuotaUF.montoUF)}</span>
+                                    </div>
+                                  </>
+                                ) : (
+                                  <div className="flex items-center justify-between text-[11px]">
+                                    <span className="text-slate-500 font-semibold">Cuota base</span>
+                                    <span className="text-slate-700 font-bold">{formatCLP(inst.baseAmount || 0)}</span>
+                                  </div>
+                                )}
                                 <div className="flex items-center justify-between text-[11px]">
                                   <span className="text-slate-500 font-semibold">Interés (mora)</span>
                                   <span className="text-red-600 font-bold">{formatCLP(inst.penaltyAmount)}</span>
