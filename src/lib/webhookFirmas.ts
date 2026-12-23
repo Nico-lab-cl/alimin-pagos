@@ -42,8 +42,10 @@ export async function manejarAviso(req: NextRequest, secreto: string, cred: Cred
     const donde = { OR: [{ ftd_document_id: doc.id }, ...(doc.referenciaExterna ? [{ id: doc.referenciaExterna }] : [])] };
     // Los anexos solo existen en produccion; la promesa, en cualquiera de los
     // dos. Se buscan los dos igual: el id manda, no el ambiente.
-    const promesa = await prisma.promesaFirma.findFirst({ where: donde });
-    const anexo = promesa ? null : await prisma.anexoFirma.findFirst({ where: donde });
+    // Primero el anexo: asi un problema en la tabla de promesas no lo frena
+    // (paso en diciembre de 2026, sin la migracion 17 fallaban todos los avisos).
+    const anexo = await prisma.anexoFirma.findFirst({ where: donde });
+    const promesa = anexo ? null : await prisma.promesaFirma.findFirst({ where: donde });
 
     // Ya procesado: FirmaTuDocu reintenta si respondimos tarde.
     const visto = await prisma.firmaTuDocuEvento.findUnique({ where: { id: evento.id } });
@@ -84,6 +86,10 @@ export async function manejarAviso(req: NextRequest, secreto: string, cred: Cred
   } catch (e: any) {
     if (e?.code === "P2021") {
       return NextResponse.json({ error: "Falta aplicar la migración 16 o la 18 en la base" }, { status: 503 });
+    }
+    if (e?.code === "P2022") {
+      console.error("[webhook firmatudocu] falta una columna en la base:", e?.meta?.column ?? e?.message);
+      return NextResponse.json({ error: "Falta aplicar una migración de firmas (17, 19, 22 o 23) en la base" }, { status: 503 });
     }
     if (e?.code === "P2002") {
       // Dos entregas del mismo evento a la vez: la otra ya lo tomo.
