@@ -17,6 +17,7 @@ import {
   type FtdNuevoFirmante,
 } from "@/lib/firmatudocu";
 import { mensajeDeError } from "@/lib/promesas/servicio";
+import { tramiteValido, type TramiteNotarial } from "@/lib/tramiteNotarial";
 import { chileLocalToUtc, formatoFechaHoraChile } from "@/lib/horaChile";
 
 /**
@@ -25,7 +26,7 @@ import { chileLocalToUtc, formatoFechaHoraChile } from "@/lib/horaChile";
  * El anexo llega redactado del abogado: el portal no lo arma ni lo rellena,
  * solo lo sube, le pone los firmantes y lo manda a FirmaTuDocu. Siempre por la
  * cuenta de PRODUCCION: estos documentos se firman de verdad y cada uno cuesta
- * $26.990, que Alimin le cobra al comprador y le paga a FirmaTuDocu a fin de
+ * segun su tramite notarial (ver tramiteNotarial.ts), que Alimin le cobra al comprador y le paga a FirmaTuDocu a fin de
  * mes. Por eso el modulo pide clave aparte y deja rastro de todo en Auditoria.
  *
  * Todo lo que pasa por FirmaTuDocu va al notario (la API no ofrece firma sin
@@ -186,6 +187,7 @@ export async function enviarAnexoAFirma(datos: {
   firmantes: FtdNuevoFirmante[];
   nota?: string;
   enviadoPor: string;
+  tramite: TramiteNotarial;
   ambiente?: Ambiente;
   correoEnsayo?: string;
   /** Con hora, no se manda ahora: queda PROGRAMADO y lo manda el servidor. */
@@ -197,7 +199,7 @@ export async function enviarAnexoAFirma(datos: {
   }
   // El ambiente que pidio la pantalla tiene que ser el de la clave cargada.
   // Si no calza, el envio se corta aca: es la diferencia entre un ensayo y
-  // $26.990 cobrados a un cliente.
+  // un documento cobrado a un cliente.
   if (entornoAnexos(ambiente) !== ambiente) {
     return {
       error:
@@ -247,6 +249,7 @@ export async function enviarAnexoAFirma(datos: {
         data: {
           titulo,
           entorno,
+          tramite_notarial: datos.tramite,
           idempotency_key: `anexo-${sha256.slice(0, 24)}-${Date.now()}`,
           estado: datos.programadoPara ? "PROGRAMADO" : "PREPARANDO",
           programado_para: datos.programadoPara ?? null,
@@ -294,6 +297,8 @@ async function despacharAnexo(
           titulo: fila.titulo,
           pdf,
           firmantes,
+          // El que quedo guardado al crear o programar el envio.
+          tramiteNotarial: tramiteValido(fila.tramite_notarial) ?? "COPIA_AUTORIZADA",
           firmaEnOrden: false,
           avisarFirmantes: true,
           referenciaExterna: fila.id,
@@ -368,6 +373,8 @@ export async function sincronizarAnexo(recibida: AnexoFirma, doc: FtdDocumento):
     data: {
       ftd_document_id: doc.id,
       ftd_codigo: doc.codigo,
+      // El que FirmaTuDocu dice que tiene, no el que se pidio.
+      tramite_notarial: doc.tramiteNotarial || previa.tramite_notarial,
       estado,
       firmantes: doc.firmantes.map((f) => ({ ...f, urlFirma: null })) as any,
       url_verificacion: doc.urlVerificacion,
@@ -474,6 +481,7 @@ export async function refrescarAnexo(fila: AnexoFirma): Promise<AnexoFirma> {
 export async function repetirEnProduccion(
   fila: AnexoFirma,
   enviadoPor: string,
+  tramite: TramiteNotarial,
   programadoPara?: Date,
 ): Promise<ResultadoAnexo> {
   if (fila.entorno !== "pruebas") return { error: "Este envío ya es de producción." };
@@ -489,6 +497,7 @@ export async function repetirEnProduccion(
     firmantes: pedidos,
     nota: fila.nota || undefined,
     enviadoPor,
+    tramite,
     ambiente: "produccion",
     programadoPara,
   });

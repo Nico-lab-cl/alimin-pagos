@@ -53,7 +53,7 @@ Los dos entran por `src/lib/webhookFirmas.ts`, que busca el documento tanto en
 
 ## Resguardos
 
-Cada documento cuesta **$26.990** (Alimin se lo cobra al comprador y le deposita
+Cada documento cuesta **$32.990 o $26.990**, según el trámite notarial (Alimin se lo cobra al comprador y le deposita
 a FirmaTuDocu a fin de mes), así que:
 
 - **Clave propia del módulo**, además de ser ADMIN. Dura 8 horas y es por
@@ -73,9 +73,26 @@ a FirmaTuDocu a fin de mes), así que:
 
 ## Notaría
 
-Todo lo que pasa por la API de FirmaTuDocu va al notario (`COPIA_AUTORIZADA`):
-no hay firma sin notaría, tampoco para los anexos, aunque sean documentos
-privados y no escritura pública. De ahí sale el costo.
+Todo lo que pasa por la API de FirmaTuDocu va al notario: no hay firma sin
+notaría, tampoco para los anexos, aunque sean documentos privados y no escritura
+pública. De ahí sale el costo.
+
+Desde el 23-12-2026 se elige el trámite en cada envío: anexos (firma real,
+ensayo y "Mandar a producción") y las tarjetas de reserva y promesa de la ficha.
+Viene marcada la autorización de firma, y es la que usan los envíos que salen
+solos (`TRAMITE_POR_DEFECTO` en `src/lib/tramiteNotarial.ts`). La API de
+FirmaTuDocu acepta los mismos valores en pruebas y en producción. Precios
+publicados en su sitio (cada uno reemplaza al otro, no se suman):
+
+| `tramiteNotarial` | Trámite | Precio |
+|---|---|---|
+| `COPIA_AUTORIZADA` | Copia autorizada (lo que usan si no se manda nada) | $26.990 |
+| `AUTORIZACION_FIRMA` | Autorización de firma (**marcada por defecto en el portal**) | $32.990 |
+| `PROTOCOLIZACION` | Protocolización (no se ofrece en el portal) | $35.990 |
+
+El trámite se fija al crear el documento y queda en la columna
+`tramite_notarial` (migración 23, **antes** del Redeploy). Lo enviado o
+programado antes de ese cambio va con copia autorizada.
 
 ## Migración
 
@@ -107,7 +124,7 @@ Lo que hay que saber:
   guarda lo que respondio FirmaTuDocu, con los correos ya cambiados.
 - **El ambiente que pide la pantalla se verifica contra la clave cargada.** Si
   no calzan (una clave live donde iba la de pruebas, o al reves), el envio se
-  corta antes de salir. Es la diferencia entre un ensayo y $26.990 cobrados.
+  corta antes de salir. Es la diferencia entre un ensayo y un documento cobrado.
 - El candado de PDF repetido es por ambiente, asi que ensayar no bloquea el
   envio real del mismo documento.
 

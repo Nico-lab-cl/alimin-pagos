@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 /**
  * Candado propio del modulo de firma de anexos: ademas de la sesion de ADMIN,
  * hay que escribir la clave del modulo. Cada envio cuesta plata de verdad
- * ($26.990) y lo firma gente que no esta en el portal, asi que no basta con
+ * y lo firma gente que no esta en el portal, asi que no basta con
  * estar dentro del panel.
  *
  * La clave vive en FIRMA_ANEXOS_PASSWORD (EasyPanel), nunca en el repositorio.

@@ -612,6 +612,8 @@ model PromesaFirma {
   idempotency_key  String      @unique @db.VarChar(200)
   ftd_document_id  String?     @unique @db.VarChar(100)
   ftd_codigo       String?     @db.VarChar(50)
+  /// AUTORIZACION_FIRMA o COPIA_AUTORIZADA (migracion 23).
+  tramite_notarial String      @default("COPIA_AUTORIZADA") @db.VarChar(30)
   titulo           String      @db.VarChar(200)
   estado           String      @db.VarChar(20)
   firmantes        Json?
@@ -656,6 +658,8 @@ model AnexoFirma {
   idempotency_key  String    @unique @db.VarChar(200)
   ftd_document_id  String?   @unique @db.VarChar(100)
   ftd_codigo       String?   @db.VarChar(50)
+  /// AUTORIZACION_FIRMA o COPIA_AUTORIZADA (migracion 23).
+  tramite_notarial String    @default("COPIA_AUTORIZADA") @db.VarChar(30)
   estado           String    @db.VarChar(20)
   firmantes        Json?
   /// Lo que escribio la persona, antes de reemplazar correos en el ensayo

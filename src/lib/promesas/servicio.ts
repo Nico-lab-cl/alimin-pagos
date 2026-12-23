@@ -24,6 +24,7 @@ import {
   type FtdDocumento,
   type FtdNuevoFirmante,
 } from "@/lib/firmatudocu";
+import { TRAMITE_POR_DEFECTO, nombreTramite, type TramiteNotarial } from "@/lib/tramiteNotarial";
 
 /**
  * Documentos que se firman con FirmaTuDocu desde la ficha, en este orden:
@@ -177,7 +178,7 @@ export function mensajeDeError(e: unknown): string {
   }
   const code = (e as any)?.code;
   if (code === "P2021") return "Falta aplicar la migración 16 (firmas con FirmaTuDocu) en la base de datos.";
-  if (code === "P2022") return "Falta aplicar la migración 17 (contrato de reserva) en la base de datos.";
+  if (code === "P2022") return "Falta aplicar una migración de firmas (17, 19, 22 o 23) en la base de datos.";
   console.error("[firmas]", e);
   return "Error inesperado. Revisa los registros del servidor.";
 }
@@ -198,6 +199,7 @@ export async function enviarAFirma(
   reservationId: string,
   tipo: TipoFirma,
   enviadoPor: string,
+  tramite: TramiteNotarial = TRAMITE_POR_DEFECTO,
 ): Promise<ResultadoEnvio> {
   if (!firmaTuDocuConfigurado()) return { error: "FirmaTuDocu no está configurado en el servidor." };
   const nombre = NOMBRE[tipo];
@@ -246,6 +248,7 @@ export async function enviarAFirma(
             project_slug: g.datos.projectSlug,
             tipo,
             entorno,
+            tramite_notarial: tramite,
             idempotency_key: `${tipo}-${reservationId}-${Date.now()}`,
             titulo: g.titulo.slice(0, 200),
             estado: "PREPARANDO",
@@ -278,6 +281,7 @@ export async function enviarAFirma(
           titulo: g.titulo.slice(0, 200),
           pdf: g.pdf,
           firmantes: g.firmantes,
+          tramiteNotarial: tramite,
           firmaEnOrden: true,
           avisarFirmantes: true,
           referenciaExterna: fila.id,
@@ -373,6 +377,8 @@ export async function sincronizarFirma(
   const datos = {
     ftd_document_id: doc.id,
     ftd_codigo: doc.codigo,
+    // El que FirmaTuDocu dice que tiene, no el que se pidio.
+    tramite_notarial: doc.tramiteNotarial || previa.tramite_notarial,
     estado: nuevoEstado,
     firmantes: firmantes as any,
     url_verificacion: doc.urlVerificacion,
@@ -516,7 +522,7 @@ function textoDeEstado(f: PromesaFirma, tipo: TipoFirma): string {
   const a = tipo === "promesa" ? "a" : "o";
   switch (f.estado) {
     case "EN_FIRMA":
-      return `${n} enviad${a} a firma electrónica${codigo}${prueba}`;
+      return `${n} enviad${a} a firma electrónica con ${nombreTramite(f.tramite_notarial).toLowerCase()}${codigo}${prueba}`;
     case "EN_NOTARIA":
       return `${n} firmad${a} por todas las partes; pasó a la notaría${codigo}${prueba}`;
     case "COMPLETADO":

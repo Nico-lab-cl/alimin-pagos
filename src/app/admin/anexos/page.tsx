@@ -18,6 +18,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import SelectorTramite from "@/components/admin/SelectorTramite";
+import { TRAMITE_POR_DEFECTO, nombreTramite, precioTramite, tramiteValido, type TramiteNotarial } from "@/lib/tramiteNotarial";
 import { ahoraEnChile, chileLocalToUtc, formatoFechaHoraChile } from "@/lib/horaChile";
 import {
   actualizarAnexo,
@@ -35,7 +37,7 @@ import {
 /**
  * Firma de anexos de contrato. El anexo llega redactado del abogado: aca solo
  * se sube, se escriben los firmantes y sale a firma por FirmaTuDocu, con la
- * cuenta de PRODUCCION (firma real). Cada envio cuesta $26.990, asi que la
+ * cuenta de PRODUCCION (firma real). Cada envio se cobra, asi que la
  * pantalla pide clave, avisa antes de enviar y deja todo en Auditoria.
  */
 
@@ -46,6 +48,7 @@ type Anexo = {
   titulo: string;
   estado: string;
   entorno: string;
+  tramite: string;
   sePuedeRepetir?: boolean;
   codigo: string | null;
   urlVerificacion: string | null;
@@ -130,8 +133,10 @@ export default function AnexosPage() {
   const [programar, setProgramar] = useState(false);
   const [fechaProg, setFechaProg] = useState(() => ahoraEnChile().fecha);
   const [horaProg, setHoraProg] = useState("10:00");
-  // Ensayo que se esta programando para produccion.
-  const [paraProgramar, setParaProgramar] = useState<Anexo | null>(null);
+  // Que hace el notario. Vale igual para firma real y ensayo.
+  const [tramite, setTramite] = useState<TramiteNotarial>(TRAMITE_POR_DEFECTO);
+  // Ensayo que se va a mandar a produccion: ahora, o programado.
+  const [paraProduccion, setParaProduccion] = useState<{ anexo: Anexo; programar: boolean; tramite: TramiteNotarial } | null>(null);
   const inputArchivo = useRef<HTMLInputElement>(null);
 
   const [anexos, setAnexos] = useState<Anexo[]>([]);
@@ -201,6 +206,7 @@ export default function AnexosPage() {
       pdfBase64: archivo.base64,
       nota,
       firmantes,
+      tramite,
       ambiente,
       correoEnsayo,
       correosReales: ambiente === "pruebas" && correosReales,
@@ -220,6 +226,7 @@ export default function AnexosPage() {
         : `Anexo enviado a firma (${(r as any).codigo}). Ya les llegó el correo.`,
     );
     setProgramar(false);
+    setTramite(TRAMITE_POR_DEFECTO);
     setTitulo("");
     setNota("");
     setArchivo(null);
@@ -238,31 +245,24 @@ export default function AnexosPage() {
     toast.success(paso === "firmar" ? "Firmado (de mentira)." : "Vuelto del notario (de mentira).");
   }
 
-  async function repetir(a: Anexo) {
-    if (
-      !confirm(
-        `Se va a mandar "${a.titulo}" a PRODUCCIÓN, con los correos reales de los firmantes.\n\nEsta vez se firma de verdad y cuesta $26.990. ¿Seguro?`,
-      )
-    )
-      return;
-    setOcupado(a.id);
-    const r = await repetirAnexoEnProduccion(a.id);
-    setOcupado(null);
-    if ((r as any).error) return toast.error((r as any).error, { duration: 8000 });
-    toast.success(`Mandado a producción (${(r as any).codigo}). Ahora sí les llegó a ellos.`);
-    const l = await listarAnexos();
-    setAnexos((l.anexos || []) as Anexo[]);
+  /** Abre la confirmacion con el tramite que se uso en el ensayo. */
+  function pedirProduccion(a: Anexo, programar: boolean) {
+    setParaProduccion({ anexo: a, programar, tramite: tramiteValido(a.tramite) ?? TRAMITE_POR_DEFECTO });
   }
 
-  async function programarProduccion() {
-    const a = paraProgramar;
-    if (!a) return;
+  async function mandarAProduccion() {
+    if (!paraProduccion) return;
+    const { anexo: a, programar: conHora, tramite: elegido } = paraProduccion;
     setOcupado(a.id);
-    const r = await repetirAnexoEnProduccion(a.id, { fecha: fechaProg, hora: horaProg });
+    const r = await repetirAnexoEnProduccion(a.id, elegido, conHora ? { fecha: fechaProg, hora: horaProg } : undefined);
     setOcupado(null);
     if ((r as any).error) return toast.error((r as any).error, { duration: 8000 });
-    setParaProgramar(null);
-    toast.success(`Programado en producción para el ${momento} (hora de Chile). Sale solo.`);
+    setParaProduccion(null);
+    toast.success(
+      conHora
+        ? `Programado en producción para el ${momento} (hora de Chile). Sale solo.`
+        : `Mandado a producción (${(r as any).codigo}). Ahora sí les llegó a ellos.`,
+    );
     const l = await listarAnexos();
     setAnexos((l.anexos || []) as Anexo[]);
   }
@@ -604,6 +604,11 @@ export default function AnexosPage() {
         </div>
 
         <div className="space-y-2">
+          <p className="text-xs font-bold text-slate-500 uppercase">Trámite notarial</p>
+          <SelectorTramite valor={tramite} onCambio={setTramite} disabled={enviando} />
+        </div>
+
+        <div className="space-y-2">
           <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
             <input type="checkbox" checked={programar} onChange={(e) => setProgramar(e.target.checked)} />
             Programar el envío para una fecha y hora
@@ -616,7 +621,7 @@ export default function AnexosPage() {
             {ambiente === "pruebas" ? (
               <>Ensayo: no pasa por notario y no se cobra.</>
             ) : (
-              <>Todo lo que sale por FirmaTuDocu pasa por notario. Cada documento cuesta <b>$26.990</b>.</>
+              <>Con {nombreTramite(tramite).toLowerCase()}, este documento cuesta <b>{precioTramite(tramite)}</b>.</>
             )}
           </p>
           <button
@@ -659,6 +664,9 @@ export default function AnexosPage() {
                           Prueba
                         </span>
                       )}
+                      <span className="text-[10px] font-bold uppercase border border-slate-200 bg-slate-50 text-slate-600 rounded-full px-2 py-0.5">
+                        {nombreTramite(a.tramite)}
+                      </span>
                       {a.codigo && <span className="text-[11px] font-mono text-slate-400">{a.codigo}</span>}
                     </div>
                     <p className="text-[11px] text-slate-400 mt-1">
@@ -710,7 +718,7 @@ export default function AnexosPage() {
                     )}
                     {a.sePuedeRepetir && (
                       <button
-                        onClick={() => repetir(a)}
+                        onClick={() => pedirProduccion(a, false)}
                         disabled={ocupado === a.id}
                         className="text-xs font-semibold text-white bg-brand-600 rounded-lg px-3 py-1.5 flex items-center gap-1.5 disabled:opacity-40"
                       >
@@ -719,7 +727,7 @@ export default function AnexosPage() {
                     )}
                     {a.sePuedeRepetir && (
                       <button
-                        onClick={() => setParaProgramar(a)}
+                        onClick={() => pedirProduccion(a, true)}
                         disabled={ocupado === a.id}
                         className="text-xs font-semibold text-violet-700 border border-violet-200 bg-violet-50 rounded-lg px-3 py-1.5 flex items-center gap-1.5 disabled:opacity-40"
                       >
@@ -768,27 +776,40 @@ export default function AnexosPage() {
         )}
       </div>
 
-      {/* ------------------------------------ programar un ensayo en vivo */}
-      {paraProgramar && (
+      {/* ------------------------- mandar o programar un ensayo en vivo */}
+      {paraProduccion && (
         <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl p-6 max-w-md w-full space-y-4">
-            <h3 className="text-base font-bold text-slate-800">Programar en producción</h3>
+            <h3 className="text-base font-bold text-slate-800">
+              {paraProduccion.programar ? "Programar en producción" : "Mandar a producción"}
+            </h3>
             <p className="text-sm text-slate-600 leading-relaxed">
-              <b>{paraProgramar.titulo}</b> sale solo a esa hora, con el mismo PDF del ensayo y los correos reales de los
-              firmantes. Es firma real y <b>se cobra ($26.990)</b>. Se puede cancelar antes de que salga.
+              <b>{paraProduccion.anexo.titulo}</b> sale {paraProduccion.programar ? "solo a esa hora" : "ahora mismo"}, con el
+              mismo PDF del ensayo y los correos reales de los firmantes. Es firma real y{" "}
+              <b>se cobra ({precioTramite(paraProduccion.tramite)})</b>.
+              {paraProduccion.programar && " Se puede cancelar antes de que salga."}
             </p>
-            {camposHora}
-            <p className="text-sm font-bold text-violet-700">{momento || "Falta la fecha o la hora"}</p>
+            <SelectorTramite
+              valor={paraProduccion.tramite}
+              onCambio={(t) => setParaProduccion((p) => p && { ...p, tramite: t })}
+              disabled={ocupado === paraProduccion.anexo.id}
+            />
+            {paraProduccion.programar && (
+              <>
+                {camposHora}
+                <p className="text-sm font-bold text-violet-700">{momento || "Falta la fecha o la hora"}</p>
+              </>
+            )}
             <div className="flex justify-end gap-2">
-              <button onClick={() => setParaProgramar(null)} className="text-sm font-semibold text-slate-500 px-4 py-2">
+              <button onClick={() => setParaProduccion(null)} className="text-sm font-semibold text-slate-500 px-4 py-2">
                 Volver
               </button>
               <button
-                onClick={programarProduccion}
-                disabled={!instante || ocupado === paraProgramar.id}
+                onClick={mandarAProduccion}
+                disabled={(paraProduccion.programar && !instante) || ocupado === paraProduccion.anexo.id}
                 className="bg-brand-600 text-white rounded-xl px-5 py-2 text-sm font-semibold disabled:opacity-50"
               >
-                Sí, programar
+                {paraProduccion.programar ? "Sí, programar" : "Sí, enviar"}
               </button>
             </div>
           </div>
@@ -801,11 +822,12 @@ export default function AnexosPage() {
           <div className="bg-white rounded-2xl p-6 max-w-md w-full">
             <h3 className="text-base font-bold text-slate-800">Confirmar el envío</h3>
             <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-              Se va a mandar <b>{titulo}</b> a {listos.length} firmante{listos.length === 1 ? "" : "s"}.
+              Se va a mandar <b>{titulo}</b> a {listos.length} firmante{listos.length === 1 ? "" : "s"}, con{" "}
+              <b>{nombreTramite(tramite).toLowerCase()}</b>.
               {ambiente === "produccion" ? (
                 <>
                   {" "}
-                  Es firma real: les llega el correo y el documento <b>se cobra ($26.990)</b>.
+                  Es firma real: les llega el correo y el documento <b>se cobra ({precioTramite(tramite)})</b>.
                 </>
               ) : (
                 <>

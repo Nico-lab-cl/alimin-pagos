@@ -14,6 +14,7 @@ import {
   simularFirma,
   simularNotaria,
 } from "@/lib/firmatudocu";
+import { tramiteValido } from "@/lib/tramiteNotarial";
 import {
   enviarAFirma,
   generarDocumento,
@@ -66,6 +67,7 @@ function vistaPromesa(p: any) {
     estado: p.estado as string,
     tipo: ((p.tipo as string | undefined) ?? "promesa") as TipoFirma,
     entorno: p.entorno as string,
+    tramite: p.tramite_notarial as string,
     titulo: p.titulo as string,
     codigo: (p.ftd_codigo as string | null) ?? null,
     urlVerificacion: (p.url_verificacion as string | null) ?? null,
@@ -147,12 +149,14 @@ export async function previsualizarPromesa(reservationId: string, tipoPedido: Ti
  * Genera el documento y lo manda a firma (ver enviarAFirma). La promesa solo
  * sale si el contrato de reserva ya esta firmado por todos.
  */
-export async function enviarPromesaAFirma(reservationId: string, tipoPedido: TipoFirma = "promesa") {
+export async function enviarPromesaAFirma(reservationId: string, tipoPedido: TipoFirma, tramitePedido: string) {
   const user = await admin();
   if (!user) return { error: "No autorizado" };
+  const tramite = tramiteValido(tramitePedido);
+  if (!tramite) return { error: "Elige el trámite notarial. Si acabas de actualizar el portal, recarga la página." };
   const acc = await fichaPermitida(user, reservationId);
   if ("error" in acc) return { error: acc.error };
-  const r = await enviarAFirma(reservationId, tipoValido(tipoPedido), user.email);
+  const r = await enviarAFirma(reservationId, tipoValido(tipoPedido), user.email, tramite);
   revalidatePath("/admin/clients");
   return r;
 }

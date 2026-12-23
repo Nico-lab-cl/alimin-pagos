@@ -7,6 +7,8 @@ import {
   ExternalLink, FlaskConical, Bell, ChevronDown, ChevronUp,
 } from "lucide-react";
 import PreviewModal from "@/components/shared/PreviewModal";
+import SelectorTramite from "@/components/admin/SelectorTramite";
+import { TRAMITE_POR_DEFECTO, nombreTramite, type TramiteNotarial } from "@/lib/tramiteNotarial";
 import {
   obtenerPromesasDeLaFicha, previsualizarPromesa, enviarPromesaAFirma, actualizarPromesa,
   cancelarPromesa, reenviarAvisoPromesa, simularPasoPromesa, descargarPdfPromesa,
@@ -101,6 +103,7 @@ export default function PromesaFirmaCard({
   const [previa, setPrevia] = useState<Previa | null>(null);
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [confirmando, setConfirmando] = useState(false);
+  const [tramite, setTramite] = useState<TramiteNotarial>(TRAMITE_POR_DEFECTO);
   const [visor, setVisor] = useState<{ url: string; titulo: string } | null>(null);
   const [verAnteriores, setVerAnteriores] = useState(false);
   const enviandoRef = useRef(false);
@@ -115,6 +118,7 @@ export default function PromesaFirmaCard({
     setCargando(true);
     setPrevia(null);
     setConfirmando(false);
+    setTramite(TRAMITE_POR_DEFECTO);
     cargar();
   }, [cargar]);
 
@@ -146,7 +150,7 @@ export default function PromesaFirmaCard({
     enviandoRef.current = true;
     setOcupado("enviar");
     try {
-      const r = await enviarPromesaAFirma(reservationId, tipo);
+      const r = await enviarPromesaAFirma(reservationId, tipo, tramite);
       if ("error" in r && r.error) { toast.error(r.error, { duration: 9000 }); await cargar(); return; }
       toast.success(`${tx.enviada}${"codigo" in r && r.codigo ? ` (${r.codigo})` : ""}`, {
         description: "enPruebas" in r && r.enPruebas
@@ -304,6 +308,16 @@ export default function PromesaFirmaCard({
                 </ol>
               </div>
 
+              <div>
+                <p className="text-[9px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Trámite notarial</p>
+                <SelectorTramite valor={tramite} onCambio={setTramite} disabled={ocupado !== null} />
+                {tipo === "reserva" && (
+                  <p className="text-[10px] font-semibold text-slate-500 mt-1.5">
+                    Vale para este contrato. La promesa que sale sola después va siempre con {nombreTramite(TRAMITE_POR_DEFECTO).toLowerCase()}.
+                  </p>
+                )}
+              </div>
+
               <div className="flex items-center gap-2 pt-1">
                 {!confirmando ? (
                   <button
@@ -419,6 +433,7 @@ function EnvioFila({
             {e.codigo || "Sin código"} · enviada {fechaCorta(e.enviadoEn || e.creadoEn)}
             {e.enviadoPor ? ` por ${e.enviadoPor}` : ""}
           </p>
+          <p className="font-semibold text-slate-500">{nombreTramite(e.tramite)}</p>
           {e.notariadoEn && <p className="font-semibold text-emerald-700">{tx.notariada} el {fechaCorta(e.notariadoEn)}</p>}
           {!e.notariadoEn && e.firmadoEn && <p className="font-semibold text-violet-700">{tx.firmadaPorTodos} {fechaCorta(e.firmadoEn)}</p>}
         </div>

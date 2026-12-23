@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import type { TramiteNotarial } from "@/lib/tramiteNotarial";
 
 /**
  * Cliente de la API v1 de FirmaTuDocu (firma electronica + notario).
@@ -39,7 +40,7 @@ export interface FtdDocumento {
   codigo: string;
   titulo: string;
   estado: FtdEstado;
-  tramiteNotarial: string;
+  tramiteNotarial: TramiteNotarial;
   notariaExpress: boolean;
   firmaEnOrden: boolean;
   avisarFirmantes: boolean;
@@ -76,6 +77,8 @@ export interface FtdNuevoDocumento {
   titulo: string;
   pdf: Buffer;
   firmantes: FtdNuevoFirmante[];
+  /** Obligatorio a proposito: define el precio, no puede quedar por defecto. */
+  tramiteNotarial: TramiteNotarial;
   firmaEnOrden?: boolean;
   avisarFirmantes?: boolean;
   referenciaExterna?: string;
@@ -221,8 +224,7 @@ export function crearDocumento(
       archivoBase64: doc.pdf.toString("base64"),
       firmantes: doc.firmantes,
       firmaEnOrden: doc.firmaEnOrden ?? false,
-      // Lo que hace FirmaTuDocu por defecto: copia autorizada, sin express.
-      tramiteNotarial: "COPIA_AUTORIZADA",
+      tramiteNotarial: doc.tramiteNotarial,
       notariaExpress: false,
       avisarFirmantes: doc.avisarFirmantes ?? true,
       referenciaExterna: doc.referenciaExterna,
