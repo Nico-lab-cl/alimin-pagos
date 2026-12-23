@@ -17,6 +17,7 @@ import {
   type FtdNuevoFirmante,
 } from "@/lib/firmatudocu";
 import { mensajeDeError } from "@/lib/promesas/servicio";
+import { chileLocalToUtc, formatoFechaHoraChile } from "@/lib/horaChile";
 
 /**
  * Firma de anexos de contrato (/admin/anexos).
@@ -51,7 +52,7 @@ export function credDeFila(entorno: string): Credencial {
 /** Compatibilidad: los anexos de verdad siguen saliendo por produccion. */
 export const CRED: Credencial = "produccion";
 
-export const ESTADOS_ACTIVOS = ["PREPARANDO", "EN_FIRMA", "EN_NOTARIA", "COMPLETADO"];
+export const ESTADOS_ACTIVOS = ["PROGRAMADO", "PREPARANDO", "EN_FIRMA", "EN_NOTARIA", "COMPLETADO"];
 
 /** Tope de subida: un anexo de verdad pesa unos pocos cientos de KB. */
 export const MAXIMO_BYTES = 10 * 1024 * 1024;
@@ -149,6 +150,25 @@ export function correosDeEnsayo(firmantes: FtdNuevoFirmante[], destino: string):
   }));
 }
 
+/** Fecha ("AAAA-MM-DD") y hora ("HH:MM") de Chile, como las escribe la persona. */
+export type Cuando = { fecha: string; hora: string };
+
+const PROGRAMAR_MAXIMO_DIAS = 60;
+/** Si el servidor estuvo caido mas que esto, el envio ya no sale. */
+const VENCE_DESPUES_MS = 6 * 60 * 60 * 1000;
+/** Un envio programado que quedo a medias se retoma pasado este rato. */
+const RETOMAR_DESPUES_MS = 5 * 60 * 1000;
+
+export function revisarCuando(cuando: Cuando): { error: string } | { fecha: Date } {
+  const f = chileLocalToUtc(String(cuando?.fecha || ""), String(cuando?.hora || ""));
+  if (!f) return { error: "La fecha u hora programada no es válida." };
+  if (f.getTime() < Date.now() + 60_000) return { error: "La hora programada tiene que ser en el futuro (hora de Chile)." };
+  if (f.getTime() > Date.now() + PROGRAMAR_MAXIMO_DIAS * 86_400_000) {
+    return { error: `No se puede programar a más de ${PROGRAMAR_MAXIMO_DIAS} días.` };
+  }
+  return { fecha: f };
+}
+
 export type ResultadoAnexo = { success: true; id: string; codigo: string } | { error: string };
 
 /**
@@ -168,9 +188,10 @@ export async function enviarAnexoAFirma(datos: {
   enviadoPor: string;
   ambiente?: Ambiente;
   correoEnsayo?: string;
+  /** Con hora, no se manda ahora: queda PROGRAMADO y lo manda el servidor. */
+  programadoPara?: Date;
 }): Promise<ResultadoAnexo> {
   const ambiente: Ambiente = datos.ambiente === "pruebas" ? "pruebas" : "produccion";
-  const cred = credDe(ambiente);
   if (!anexosConfigurados(ambiente)) {
     return { error: `Falta configurar ${faltaConfigurar(ambiente).join(" y ")} en el servidor.` };
   }
@@ -214,7 +235,9 @@ export async function enviarAnexoAFirma(datos: {
         error:
           repetido.estado === "COMPLETADO"
             ? `Este mismo PDF ya se firmó ${donde} (${repetido.ftd_codigo || repetido.titulo}). Si de verdad va otra vez, cancela el envío anterior.`
-            : `Este mismo PDF ya está en firma ${donde} (${repetido.ftd_codigo || repetido.titulo}).${ambiente === "produccion" ? " Reenviarlo cuesta otro documento." : ""}`,
+            : repetido.estado === "PROGRAMADO"
+              ? `Este mismo PDF ya está programado ${donde} para el ${formatoFechaHoraChile(repetido.programado_para)} (hora de Chile). Cancélalo primero si quieres cambiarlo.`
+              : `Este mismo PDF ya está en firma ${donde} (${repetido.ftd_codigo || repetido.titulo}).${ambiente === "produccion" ? " Reenviarlo cuesta otro documento." : ""}`,
       };
     }
 
@@ -225,7 +248,13 @@ export async function enviarAnexoAFirma(datos: {
           titulo,
           entorno,
           idempotency_key: `anexo-${sha256.slice(0, 24)}-${Date.now()}`,
-          estado: "PREPARANDO",
+          estado: datos.programadoPara ? "PROGRAMADO" : "PREPARANDO",
+          programado_para: datos.programadoPara ?? null,
+          // A quien le va a llegar: se ve en el historial mientras espera, y
+          // es lo que usa el programador al enviar.
+          firmantes: datos.programadoPara
+            ? (firmantes.map((f) => ({ ...f, estado: "PENDIENTE" })) as any)
+            : undefined,
           archivo_nombre: limpio(datos.archivoNombre).slice(0, 255) || "anexo.pdf",
           archivo_bytes: datos.pdf.length,
           archivo_sha256: sha256,
@@ -242,12 +271,28 @@ export async function enviarAnexoAFirma(datos: {
       throw e;
     }
 
+    if (datos.programadoPara) return { success: true, id: fila.id, codigo: "" };
+    return await despacharAnexo(fila, datos.pdf, firmantes, ambiente);
+  } catch (e) {
+    return { error: mensajeDeError(e) };
+  }
+}
+
+/** Llama a FirmaTuDocu con una fila que ya esta en PREPARANDO. */
+async function despacharAnexo(
+  fila: AnexoFirma,
+  pdf: Buffer,
+  firmantes: FtdNuevoFirmante[],
+  ambiente: Ambiente,
+): Promise<ResultadoAnexo> {
+  const cred = credDe(ambiente);
+  try {
     let doc: FtdDocumento;
     try {
       doc = await crearDocumento(
         {
-          titulo,
-          pdf: datos.pdf,
+          titulo: fila.titulo,
+          pdf,
           firmantes,
           firmaEnOrden: false,
           avisarFirmantes: true,
@@ -295,6 +340,7 @@ function fecha(s: string | null | undefined): Date | null {
 /** Un aviso atrasado no devuelve el documento a un estado anterior. */
 const AVANCE: Record<string, number> = {
   ERROR: 0,
+  PROGRAMADO: 0,
   PREPARANDO: 0,
   PROCESANDO: 0,
   EN_FIRMA: 1,
@@ -368,6 +414,7 @@ export async function sincronizarAnexo(recibida: AnexoFirma, doc: FtdDocumento):
 }
 
 export const ETIQUETA: Record<string, string> = {
+  PROGRAMADO: "programado",
   PREPARANDO: "preparándose",
   EN_FIRMA: "en firma",
   EN_NOTARIA: "firmado por todos, en la notaría",
@@ -406,6 +453,8 @@ export async function anotar(
 
 /** Trae de FirmaTuDocu el estado de un envio (lo usa el boton "Actualizar"). */
 export async function refrescarAnexo(fila: AnexoFirma): Promise<AnexoFirma> {
+  // Un programado todavia no existe en FirmaTuDocu.
+  if (fila.estado === "PROGRAMADO") return fila;
   const cred = credDeFila(fila.entorno);
   if (!fila.ftd_document_id) {
     const existente = await buscarPorReferencia(fila.id, cred);
@@ -422,7 +471,11 @@ export async function refrescarAnexo(fila: AnexoFirma): Promise<AnexoFirma> {
  * verdad. Asi lo que se firma es exactamente lo que se reviso en el ensayo y
  * nadie retipea un correo.
  */
-export async function repetirEnProduccion(fila: AnexoFirma, enviadoPor: string): Promise<ResultadoAnexo> {
+export async function repetirEnProduccion(
+  fila: AnexoFirma,
+  enviadoPor: string,
+  programadoPara?: Date,
+): Promise<ResultadoAnexo> {
   if (fila.entorno !== "pruebas") return { error: "Este envío ya es de producción." };
   if (!fila.original) return { error: "No quedó guardado el PDF de este ensayo: vuelve a subirlo." };
   const pedidos = (fila.firmantes_pedidos as unknown as FtdNuevoFirmante[] | null) || null;
@@ -437,5 +490,108 @@ export async function repetirEnProduccion(fila: AnexoFirma, enviadoPor: string):
     nota: fila.nota || undefined,
     enviadoPor,
     ambiente: "produccion",
+    programadoPara,
   });
+}
+
+/**
+ * Una vuelta del programador (src/lib/programadorAnexos.ts): vence los que se
+ * pasaron de hora, retoma los que quedaron a medias y manda los que tocan.
+ */
+export async function revisarAnexosProgramados(): Promise<void> {
+  const ahora = Date.now();
+  const limite = new Date(ahora - VENCE_DESPUES_MS);
+
+  const vencidos = await prisma.anexoFirma.findMany({
+    where: { estado: "PROGRAMADO", programado_para: { lt: limite } },
+    select: { id: true, titulo: true, ftd_codigo: true, entorno: true },
+  });
+  for (const v of vencidos) {
+    const r = await prisma.anexoFirma.updateMany({
+      where: { id: v.id, estado: "PROGRAMADO" },
+      data: { estado: "ERROR", error: "No se pudo enviar a la hora programada y ya pasaron más de 6 horas: no se envió ni se cobró." },
+    });
+    if (r.count) await anotar(v, "OTHER", "El envío programado venció sin salir");
+  }
+
+  // Quedaron a medias (reinicio o corte de red justo al enviar).
+  const quieto = new Date(ahora - RETOMAR_DESPUES_MS);
+  const aMedias = await prisma.anexoFirma.findMany({
+    where: { estado: "PREPARANDO", ftd_document_id: null, programado_para: { gte: limite }, updated_at: { lt: quieto } },
+    select: { id: true },
+  });
+  for (const { id } of aMedias) {
+    const r = await prisma.anexoFirma.updateMany({
+      where: { id, estado: "PREPARANDO", ftd_document_id: null, updated_at: { lt: quieto } },
+      data: { updated_at: new Date() },
+    });
+    if (r.count) await enviarProgramado(id, true);
+  }
+
+  const listos = await prisma.anexoFirma.findMany({
+    where: { estado: "PROGRAMADO", programado_para: { gte: limite, lte: new Date(ahora) } },
+    select: { id: true, entorno: true },
+    orderBy: { programado_para: "asc" },
+  });
+  for (const { id, entorno } of listos) {
+    const ambiente: Ambiente = entorno === "pruebas" ? "pruebas" : "produccion";
+    // Sin clave, o con la del otro ambiente, no se manda: queda esperando con
+    // el motivo a la vista, por si se corrige antes de que venza.
+    if (!anexosConfigurados(ambiente) || entornoAnexos(ambiente) !== ambiente) {
+      await prisma.anexoFirma.updateMany({
+        where: { id, estado: "PROGRAMADO" },
+        data: { error: "La cuenta de FirmaTuDocu no está bien configurada en el servidor: el envío sigue esperando." },
+      });
+      continue;
+    }
+    // Tomarlo es atomico: si justo lo cancelaron, no sale.
+    const r = await prisma.anexoFirma.updateMany({
+      where: { id, estado: "PROGRAMADO" },
+      data: { estado: "PREPARANDO", error: null },
+    });
+    if (r.count) await enviarProgramado(id, false);
+  }
+}
+
+async function enviarProgramado(id: string, retomando: boolean): Promise<void> {
+  const fila = await prisma.anexoFirma.findUnique({ where: { id } });
+  if (!fila) return;
+  const ambiente: Ambiente = fila.entorno === "pruebas" ? "pruebas" : "produccion";
+  try {
+    if (retomando) {
+      // Primero se pregunta si alcanzo a crearse, para no crear otro.
+      const existente = await buscarPorReferencia(fila.id, credDe(ambiente));
+      if (existente) {
+        await sincronizarAnexo(fila, existente);
+        return;
+      }
+    }
+    const firmantes = ((fila.firmantes as any[]) || []).map(
+      (f): FtdNuevoFirmante => ({
+        nombre: f.nombre,
+        rut: f.rut,
+        email: f.email,
+        celular: f.celular || undefined,
+        rol: f.rol || undefined,
+      }),
+    );
+    if (!fila.original || !firmantes.length) {
+      await prisma.anexoFirma.update({
+        where: { id },
+        data: { estado: "ERROR", error: "Al envío programado le falta el PDF o los firmantes: no se envió." },
+      });
+      return;
+    }
+    const r = await despacharAnexo(fila, Buffer.from(fila.original), firmantes, ambiente);
+    await anotar(
+      fila,
+      "OTHER",
+      "error" in r
+        ? `El envío programado por ${fila.enviado_por} no salió: ${r.error}`
+        : `Salió el envío programado por ${fila.enviado_por} (${r.codigo})`,
+    );
+  } catch (e) {
+    console.error("[anexos-programados] fallo el envio", id, e);
+    await prisma.anexoFirma.update({ where: { id }, data: { error: mensajeDeError(e) } }).catch(() => {});
+  }
 }

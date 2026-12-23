@@ -22,11 +22,14 @@ import {
   faltaConfigurar,
   refrescarAnexo,
   repetirEnProduccion,
+  revisarCuando,
   revisarFirmantes,
   sincronizarAnexo,
   type Ambiente,
+  type Cuando,
   type FirmanteEntrada,
 } from "@/lib/anexos/servicio";
+import { formatoFechaHoraChile } from "@/lib/horaChile";
 
 /**
  * Modulo "Firma de anexos" (/admin/anexos). Dos candados: hay que ser ADMIN
@@ -71,6 +74,7 @@ function vista(a: any) {
     error: (a.error as string | null) ?? null,
     enviadoPor: (a.enviado_por as string | null) ?? null,
     creadoEn: a.created_at ? new Date(a.created_at).toISOString() : null,
+    programadoPara: a.programado_para ? new Date(a.programado_para).toISOString() : null,
     enviadoEn: a.enviado_en ? new Date(a.enviado_en).toISOString() : null,
     firmadoEn: a.firmado_en ? new Date(a.firmado_en).toISOString() : null,
     notariadoEn: a.notariado_en ? new Date(a.notariado_en).toISOString() : null,
@@ -161,6 +165,7 @@ export async function listarAnexos() {
         error: true,
         enviado_por: true,
         created_at: true,
+        programado_para: true,
         enviado_en: true,
         firmado_en: true,
         notariado_en: true,
@@ -199,6 +204,8 @@ export async function enviarAnexo(datos: {
   correoEnsayo?: string;
   /** Solo en ensayo: mandar a los correos de verdad en vez de al de quien ensaya. */
   correosReales?: boolean;
+  /** Fecha y hora de Chile para que salga solo. Sin esto, sale ahora. */
+  cuando?: Cuando;
 }) {
   const acc = await conAcceso();
   if ("error" in acc) return { error: acc.error };
@@ -206,6 +213,13 @@ export async function enviarAnexo(datos: {
 
   const revisados = revisarFirmantes(datos?.firmantes || []);
   if ("error" in revisados) return { error: revisados.error };
+
+  let programadoPara: Date | undefined;
+  if (datos.cuando) {
+    const c = revisarCuando(datos.cuando);
+    if ("error" in c) return { error: c.error };
+    programadoPara = c.fecha;
+  }
 
   let pdf: Buffer;
   try {
@@ -226,6 +240,7 @@ export async function enviarAnexo(datos: {
     // El ensayo manda todos los correos a quien ensaya; por defecto, el suyo.
     // Sin correo de ensayo no hay reemplazo: cada firmante recibe el suyo.
     correoEnsayo: datos.correosReales ? undefined : (datos.correoEnsayo || "").trim() || user.email,
+    programadoPara,
   });
   if ("error" in r) return { error: r.error };
 
@@ -234,7 +249,7 @@ export async function enviarAnexo(datos: {
     await anotar(
       fila,
       "CREATE",
-      `Anexo ${ambiente === "pruebas" ? (datos.correosReales ? "ensayado con correos reales" : "ensayado") : "enviado a firma"} por ${user.email} — archivo "${fila.archivo_nombre}" (${Math.round(fila.archivo_bytes / 1024)} KB, sha256 ${fila.archivo_sha256.slice(0, 12)}…), firmantes: ${revisados.firmantes
+      `Anexo ${ambiente === "pruebas" ? (datos.correosReales ? "ensayado con correos reales" : "ensayado") : "enviado a firma"}${programadoPara ? ` (programado para el ${formatoFechaHoraChile(programadoPara)}, hora de Chile)` : ""} por ${user.email} — archivo "${fila.archivo_nombre}" (${Math.round(fila.archivo_bytes / 1024)} KB, sha256 ${fila.archivo_sha256.slice(0, 12)}…), firmantes: ${revisados.firmantes
         .map((f) => `${f.nombre} <${f.email}>`)
         .join("; ")}`,
       user,
@@ -266,6 +281,17 @@ export async function cancelarAnexo(id: string) {
   try {
     const fila = await prisma.anexoFirma.findUnique({ where: { id } });
     if (!fila) return { error: "Envío no encontrado" };
+    if (fila.estado === "PROGRAMADO") {
+      // Todavia no sale: se cancela solo aca, si el programador no lo tomo recien.
+      const r = await prisma.anexoFirma.updateMany({
+        where: { id: fila.id, estado: "PROGRAMADO" },
+        data: { estado: "CANCELADO", cancelado_en: new Date() },
+      });
+      if (!r.count) return { error: "Este envío acaba de salir. Aprieta \"Actualizar\" y cancélalo desde ahí." };
+      await anotar(fila, "DELETE", `Envío programado cancelado por ${user.email} antes de salir`, user);
+      revalidatePath("/admin/anexos");
+      return { success: true };
+    }
     let ftdId = fila.ftd_document_id;
     if (!ftdId) {
       // Envio cortado a medias: puede que FirmaTuDocu si lo haya creado.
@@ -349,14 +375,20 @@ export async function simularPasoAnexo(id: string, paso: "firmar" | "notariar") 
  * Manda a produccion el mismo anexo que ya se ensayo: mismo PDF y los
  * firmantes con sus correos de verdad. Este si se firma y se cobra.
  */
-export async function repetirAnexoEnProduccion(id: string) {
+export async function repetirAnexoEnProduccion(id: string, cuando?: Cuando) {
   const acc = await conAcceso();
   if ("error" in acc) return { error: acc.error };
   const user = acc.user;
   try {
     const fila = await prisma.anexoFirma.findUnique({ where: { id } });
     if (!fila) return { error: "Envío no encontrado" };
-    const r = await repetirEnProduccion(fila, user.email);
+    let programadoPara: Date | undefined;
+    if (cuando) {
+      const c = revisarCuando(cuando);
+      if ("error" in c) return { error: c.error };
+      programadoPara = c.fecha;
+    }
+    const r = await repetirEnProduccion(fila, user.email, programadoPara);
     if ("error" in r) return { error: r.error };
 
     const nueva = await prisma.anexoFirma.findUnique({ where: { id: r.id } });
@@ -364,7 +396,7 @@ export async function repetirAnexoEnProduccion(id: string) {
       await anotar(
         nueva,
         "CREATE",
-        `Anexo enviado a producción por ${user.email}, repitiendo el ensayo ${fila.ftd_codigo || fila.id}`,
+        `Anexo ${programadoPara ? `programado en producción para el ${formatoFechaHoraChile(programadoPara)} (hora de Chile)` : "enviado a producción"} por ${user.email}, repitiendo el ensayo ${fila.ftd_codigo || fila.id}`,
         user,
       );
     }

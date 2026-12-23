@@ -110,3 +110,22 @@ Lo que hay que saber:
   corta antes de salir. Es la diferencia entre un ensayo y $26.990 cobrados.
 - El candado de PDF repetido es por ambiente, asi que ensayar no bloquea el
   envio real del mismo documento.
+
+## Envio programado (23-12-2026)
+
+Un anexo, real o de ensayo, puede quedar programado para una fecha y hora de
+Chile. La fila se guarda con estado `PROGRAMADO` y `programado_para` (migracion
+22) y la manda el propio servidor (`src/lib/programadorAnexos.ts`), que revisa
+cada 20 segundos. No hace falta tener el portal abierto.
+
+- **"Programar produccion"**, en el historial, programa un ensayo ya hecho: mismo
+  PDF y los correos reales.
+- **Se puede cancelar** antes de que salga; no llega a FirmaTuDocu ni se cobra.
+- **El mismo PDF no se programa dos veces**: el indice
+  `uq_anexo_firmas_archivo_vivo_prog` cuenta tambien los programados.
+- **Si la conexion se corta justo al enviar**, a los 5 minutos se pregunta a
+  FirmaTuDocu si el documento existe; si no, se reintenta con la misma llave de
+  idempotencia. No se cobra dos veces.
+- **Si el servidor estuvo caido mas de 6 horas** despues de la hora, el envio
+  queda con error y no sale a destiempo.
+- Se apaga con `ANEXOS_PROGRAMADOS_AUTO=false`.
