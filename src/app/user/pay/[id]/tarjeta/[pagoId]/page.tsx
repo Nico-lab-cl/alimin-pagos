@@ -4,7 +4,7 @@ import Link from "next/link";
 import { ArrowRight, Check, Clock, FlaskConical, Loader2, RotateCcw, X } from "lucide-react";
 import { confirmarPagoConTarjeta } from "@/actions/pagosTarjeta";
 import { formatCLP, cn } from "@/lib/utils";
-import { claseBoton } from "@/components/cliente/ui";
+import { claseBoton, fechaHora } from "@/components/cliente/ui";
 
 /**
  * A donde vuelve el cliente desde Banchile Pagos (returnUrl y cancelUrl).
@@ -15,12 +15,15 @@ import { claseBoton } from "@/components/cliente/ui";
  */
 
 type Pago = {
+  referencia: string;
+  fecha: string | null;
   estado: string;
   monto: number;
   cuotas: number;
   primeraCuota: number | null;
   motivo: string | null;
   autorizacion: string | null;
+  mensajeBanco: string | null;
   ultimosDigitos: string | null;
   medioPago: string | null;
   ambiente: string;
@@ -91,7 +94,9 @@ function Monto({ etiqueta, monto }: { etiqueta: string; monto: number }) {
   return (
     <div className="px-5 pt-5 pb-4 text-center border-b border-dashed border-linea">
       <p className="text-[12.5px] text-suave">{etiqueta}</p>
-      <p className="font-titulo text-[30px] font-black text-tinta tabular-nums leading-tight">{formatCLP(monto)}</p>
+      <p className="font-titulo text-[30px] font-black text-tinta tabular-nums leading-tight">
+        {formatCLP(monto)} <span className="text-[14px] font-bold text-suave">CLP</span>
+      </p>
     </div>
   );
 }
@@ -183,6 +188,15 @@ export default function ResultadoPagoTarjeta({
 
   const medio = `${pago.medioPago || "Tarjeta"}${pago.ultimosDigitos ? ` terminada en ${pago.ultimosDigitos}` : ""}`;
 
+  // Resumen de la transaccion que pide Banchile en todos los resultados:
+  // estado, referencia, fecha y hora y, si el banco lo dio, la autorizacion.
+  const resumen = (estado: string) => [
+    { etiqueta: "Estado", valor: estado },
+    { etiqueta: "Referencia", valor: pago.referencia },
+    { etiqueta: "Fecha y hora", valor: fechaHora(pago.fecha) },
+    ...(pago.autorizacion ? [{ etiqueta: "Autorización", valor: pago.autorizacion }] : []),
+  ];
+
   if (pago.estado === "APROBADO") {
     return (
       <Resultado tono="ok" icono={<Check className="w-11 h-11" strokeWidth={3} />} titulo="¡Pago confirmado!" aviso={aviso} acciones={botonVolver}>
@@ -191,7 +205,8 @@ export default function ResultadoPagoTarjeta({
           filas={[
             { etiqueta: "Cubre", valor: queCubre(pago) },
             { etiqueta: "Medio de pago", valor: medio },
-            ...(pago.autorizacion ? [{ etiqueta: "Autorización", valor: pago.autorizacion }] : []),
+            ...resumen("Aprobado"),
+            ...(pago.mensajeBanco ? [{ etiqueta: "Respuesta del banco", valor: pago.mensajeBanco }] : []),
           ]}
         />
         <p className="mx-5 mb-5 rounded-xl bg-brand-50 px-3 py-2.5 text-[12.5px] text-brand-700 font-medium text-center">
@@ -205,6 +220,7 @@ export default function ResultadoPagoTarjeta({
     return (
       <Resultado tono="espera" icono={<Clock className="w-10 h-10" strokeWidth={2.6} />} titulo="Recibimos tu pago" aviso={aviso} acciones={botonVolver}>
         <Monto etiqueta="El banco aprobó" monto={pago.monto} />
+        <Detalle filas={resumen("Aprobado, por registrar")} />
         <Texto>
           El banco aprobó tu pago de {formatCLP(pago.monto)}. Postventa lo terminará de registrar en tu cuenta durante el día; no
           necesitas volver a pagar.
@@ -217,6 +233,7 @@ export default function ResultadoPagoTarjeta({
     return (
       <Resultado tono="espera" icono={<Clock className="w-10 h-10" strokeWidth={2.6} />} titulo="Tu pago sigue en proceso" aviso={aviso} acciones={botonVolver}>
         <Monto etiqueta="Monto en proceso" monto={pago.monto} />
+        <Detalle filas={resumen("Pendiente")} />
         <Texto>
           El banco todavía no confirma el resultado. Lo revisaremos automáticamente en los próximos minutos y verás el pago en tu cuenta
           apenas se apruebe. No vuelvas a pagar mientras tanto.
@@ -243,10 +260,9 @@ export default function ResultadoPagoTarjeta({
         </>
       }
     >
-      <Texto>
-        No se hizo ningún cargo a tu tarjeta.
-        {pago.motivo ? <span className="block mt-2 text-[12.5px] text-suave">Motivo: {pago.motivo}</span> : null}
-      </Texto>
+      <Monto etiqueta="Monto que no se cobró" monto={pago.monto} />
+      <Detalle filas={[...resumen("Rechazado"), ...(pago.motivo ? [{ etiqueta: "Motivo", valor: pago.motivo }] : [])]} />
+      <Texto>No se hizo ningún cargo a tu tarjeta.</Texto>
     </Resultado>
   );
 }

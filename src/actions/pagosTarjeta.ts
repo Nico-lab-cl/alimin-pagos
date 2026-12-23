@@ -3,6 +3,10 @@
 import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { auth } from "@/auth";
+import { prisma } from "@/lib/prisma";
+import { filtroReservasDelUsuario } from "@/lib/coTitulares";
+import { sinAccesoALaFicha } from "@/lib/accesoProyecto";
+import { listarPagosTarjeta } from "@/lib/pasarela/historialTarjeta";
 import { iniciarPagoTarjeta, leerPagoDelUsuario, sincronizarPago } from "@/lib/pasarela/pagosTarjeta";
 
 // Ojo: un archivo "use server" solo puede exportar funciones async. Los tipos
@@ -73,5 +77,31 @@ export async function confirmarPagoConTarjeta(pagoId: string) {
   } catch (e: any) {
     console.error("[pasarela] confirmarPagoConTarjeta:", e?.message);
     return { error: "No pudimos confirmar el pago con el banco. Vuelve a intentarlo en un momento." };
+  }
+}
+
+/** Historial de pagos con tarjeta de un terreno: aprobados, pendientes y rechazados. */
+export async function historialPagosConTarjeta(reservationId: string) {
+  const session = await auth();
+  const user = session?.user as any;
+  if (!user?.id) return { error: "No autorizado", pagos: [] };
+
+  try {
+    const id = String(reservationId);
+    if (user.role === "ADMIN") {
+      if (await sinAccesoALaFicha(user, id)) return { error: "No tienes acceso a este proyecto", pagos: [] };
+    } else {
+      const propia = await prisma.reservation.findFirst({
+        where: { id, ...(await filtroReservasDelUsuario(user.id)) },
+        select: { id: true },
+      });
+      if (!propia) return { error: "Reserva no encontrada", pagos: [] };
+    }
+    return { pagos: await listarPagosTarjeta(id) };
+  } catch (e: any) {
+    // P2021: la tabla pagos_pasarela aun no existe (migracion 20 sin correr).
+    if (e?.code === "P2021") return { pagos: [] };
+    console.error("[pasarela] historialPagosConTarjeta:", e?.message);
+    return { error: "No pudimos cargar tus pagos con tarjeta", pagos: [] };
   }
 }

@@ -35,6 +35,7 @@ import { aplicarAprobacionComprobante } from "@/lib/aprobacionComprobante";
 import { registrarNotaDeSistema } from "@/lib/notasSistema";
 import { sinAccesoALaFicha } from "@/lib/accesoProyecto";
 import { esClienteDePrueba } from "@/lib/clientesPrueba";
+import { datosDeTransaccion } from "@/lib/pasarela/historialTarjeta";
 import { adjuntarComprobanteTarjeta } from "@/lib/pasarela/comprobanteTarjeta";
 import {
   ambienteBanchile,
@@ -57,15 +58,18 @@ const AUTOR_PASARELA = { name: "Pago con tarjeta (Banchile Pagos)", email: "pasa
 export type EstadoPagoTarjeta = {
   id: string;
   reservationId: string;
+  referencia: string;
+  /** Fecha y hora de la transaccion en el banco, o del intento si no hubo. */
+  fecha: string | null;
   estado: string;
   monto: number;
   cuotas: number;
   primeraCuota: number | null;
   motivo: string | null;
   autorizacion: string | null;
+  mensajeBanco: string | null;
   ultimosDigitos: string | null;
   medioPago: string | null;
-  pagadoEn: string | null;
   ambiente: string;
 };
 
@@ -73,15 +77,15 @@ function aEstado(p: any): EstadoPagoTarjeta {
   return {
     id: p.id,
     reservationId: p.reservation_id,
+    referencia: p.referencia,
     estado: p.estado,
     monto: p.monto_clp,
     cuotas: p.cuotas,
     primeraCuota: p.primera_cuota ?? null,
     motivo: p.motivo ?? null,
-    autorizacion: p.autorizacion ?? null,
+    ...datosDeTransaccion(p),
     ultimosDigitos: p.ultimos_digitos ?? null,
     medioPago: p.medio_pago ?? null,
-    pagadoEn: p.pagado_en ? new Date(p.pagado_en).toISOString() : null,
     ambiente: p.ambiente,
   };
 }

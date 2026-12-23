@@ -22,6 +22,23 @@ export function fechaCorta(valor: any, conAnio = true): string {
   return `${String(d.getDate()).padStart(2, "0")} ${MESES[d.getMonth()]}${conAnio ? ` ${d.getFullYear()}` : ""}`;
 }
 
+/** 23-12-2026 18:50 hrs, siempre en hora de Chile: es la hora de una transaccion. */
+export function fechaHora(valor: any): string {
+  const d = new Date(valor || NaN);
+  if (Number.isNaN(d.getTime())) return "—";
+  const partes = new Intl.DateTimeFormat("es-CL", {
+    timeZone: "America/Santiago",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(d);
+  const p = (t: string) => partes.find((x) => x.type === t)?.value ?? "";
+  return `${p("day")}-${p("month")}-${p("year")} ${p("hour")}:${p("minute")} hrs`;
+}
+
 export function saludo(): string {
   const h = new Date().getHours();
   return h < 12 ? "Buenos días" : h < 20 ? "Buenas tardes" : "Buenas noches";

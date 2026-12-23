@@ -24,6 +24,7 @@ import { formatCLP, downloadDocument, comprobanteCubreCuota, urlReciboOficial, c
 import { fechaDePagoComprobante } from "@/lib/receiptDocs";
 import { reglasDePago, totalParaItems } from "@/lib/planDePago";
 import { soporteDe } from "@/lib/soporteCliente";
+import HistorialTarjeta from "./HistorialTarjeta";
 import { claseBoton, CuadroIcono, fechaCorta, Fila, iniciales, nombreVisible, Pastilla, saludo, Subtitulo, Tarjeta } from "./ui";
 
 /**
@@ -584,6 +585,7 @@ export default function InicioCliente({
               </div>
             ) : null}
           </Tarjeta>
+          <HistorialTarjeta reservationId={lot.reservationId} />
         </section>
 
         {/* Documentos importantes y ayuda */}
