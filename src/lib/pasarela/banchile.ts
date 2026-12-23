@@ -193,6 +193,16 @@ export async function consultarSesion(ambiente: AmbientePasarela, requestId: num
 }
 
 /**
+ * POST /api/session/:requestId/cancel: cierra una sesion para que ya no se
+ * pueda pagar. Banchile solo la acepta si no hay un pago aprobado; si no se
+ * puede, responde FAILED (400, o 404 si la sesion no existe) y esto lanza
+ * ErrorBanchile. La sesion cancelada queda REJECTED, que es un estado final.
+ */
+export async function cancelarSesion(ambiente: AmbientePasarela, requestId: number) {
+  return llamar<{ status: EstadoBanchile; session?: SesionBanchile }>(ambiente, `/api/session/${requestId}/cancel`, {});
+}
+
+/**
  * Firma del aviso (webhook): SHA-256(requestId + status.status + status.date + secretKey),
  * en hex, opcionalmente con el prefijo "sha256:". Se compara en tiempo constante.
  */
@@ -214,6 +224,15 @@ export function firmaDeAvisoValida(
 /** La transaccion aprobada de la sesion (puede haber rechazadas antes). */
 export function transaccionAprobada(sesion: SesionBanchile): TransaccionBanchile | null {
   return (sesion.payment || []).find((t) => t.status?.status === "APPROVED") || null;
+}
+
+/**
+ * El cliente ya puso la tarjeta y el banco aun no resuelve. La sesion dice
+ * PENDING igual que si nadie la hubiera tocado; lo que cambia es que trae una
+ * transaccion PENDING.
+ */
+export function transaccionEnProceso(sesion: SesionBanchile | null): boolean {
+  return (sesion?.payment || []).some((t) => t.status?.status === "PENDING");
 }
 
 /** Ultimos 4 digitos de la tarjeta, si Banchile los informa. */

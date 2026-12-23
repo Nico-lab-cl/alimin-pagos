@@ -16,6 +16,11 @@
  * Quien aplica primero gana: el paso a APLICANDO es un update condicionado,
  * asi el retorno, el aviso y la conciliacion no pueden aplicar dos veces.
  *
+ * Un solo intento abierto por ficha: antes de crear otro, el anterior se
+ * cancela EN EL BANCO (cerrarIntentoAnterior). Si no se logra confirmar que
+ * quedo cerrado, no se abre un segundo cobro. Como respaldo, un intento
+ * reemplazado que el banco igual apruebe se aplica como cualquier otro.
+ *
  * Si el banco aprobo pero el portal no puede aplicarlo solo (las cuotas
  * cambiaron mientras el cliente pagaba, un error de base), el comprobante
  * queda PENDIENTE en la bandeja marcado como pago con tarjeta, para que
@@ -25,6 +30,7 @@
  * que el usuario puede operar sobre esa ficha.
  */
 import crypto from "crypto";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { memoryCache } from "@/lib/cache";
 import { filtroReservasDelUsuario } from "@/lib/coTitulares";
@@ -38,10 +44,13 @@ import { esClienteDePrueba } from "@/lib/clientesPrueba";
 import { datosDeTransaccion } from "@/lib/pasarela/historialTarjeta";
 import { adjuntarComprobanteTarjeta } from "@/lib/pasarela/comprobanteTarjeta";
 import {
+  ErrorBanchile,
   ambienteBanchile,
+  cancelarSesion,
   consultarSesion,
   crearSesion,
   transaccionAprobada,
+  transaccionEnProceso,
   ultimosDigitos,
   type AmbientePasarela,
   type SesionBanchile,
@@ -52,6 +61,27 @@ export const RECEIPT_URL_TARJETA = "PASARELA_BANCHILE";
 
 /** Cuanto vive la sesion de pago en Banchile (minimo 5 minutos). */
 const MINUTOS_SESION = 30;
+
+/** Estados en que el cliente todavia podria estar pagando. */
+const ABIERTOS = ["CREADA", "PENDIENTE"];
+
+/**
+ * Un intento reemplazado queda RECHAZADO con este motivo. El comienzo del texto
+ * es lo que lo distingue de un rechazo del banco (tambien en el historial del
+ * cliente), porque un reemplazado se sigue revisando y un rechazado no.
+ */
+const PREFIJO_REEMPLAZO = "Reemplazado por";
+const MOTIVO_REEMPLAZO = `${PREFIJO_REEMPLAZO} un intento nuevo del cliente`;
+
+function esReemplazado(p: { estado: string; motivo: string | null }) {
+  return p.estado === "RECHAZADO" && !!p.motivo?.startsWith(PREFIJO_REEMPLAZO);
+}
+
+/** Intentos que el banco todavia podria informar como pagados. */
+const POR_RESOLVER = {
+  receipt_id: null,
+  OR: [{ estado: { in: ABIERTOS } }, { estado: "RECHAZADO", motivo: { startsWith: PREFIJO_REEMPLAZO } }],
+};
 
 const AUTOR_PASARELA = { name: "Pago con tarjeta (Banchile Pagos)", email: "pasarela-banchile" };
 
@@ -102,6 +132,85 @@ function fechaChile(d: Date) {
 
 const pesos = (n: number) => "$" + n.toLocaleString("es-CL");
 
+/** Transaccion corta con un candado por ficha: ordena los intentos de un mismo terreno. */
+function conCandadoDeFicha<T>(reservationId: string, fn: (tx: Prisma.TransactionClient) => Promise<T>) {
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"pago-tarjeta:" + reservationId}))`;
+    return fn(tx);
+  });
+}
+
+const YA_PAGADO = "Ya recibimos un pago con tarjeta para este terreno. Revisa tus movimientos antes de pagar de nuevo.";
+const YA_INICIANDO = "Ya estás iniciando un pago con tarjeta para este terreno. Espera un minuto y vuelve a intentarlo.";
+const EN_PROCESO =
+  "El banco todavía está procesando tu pago anterior con tarjeta. Espera unos minutos antes de intentar de nuevo, para no cobrarte dos veces.";
+
+function sinCerrar(expiraEn: Date | null) {
+  const cuando =
+    expiraEn && expiraEn.getTime() > Date.now()
+      ? `después de las ${new Intl.DateTimeFormat("es-CL", { timeZone: "America/Santiago", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(expiraEn.getTime() + 60_000))}`
+      : "en unos minutos";
+  return `No pudimos cerrar tu intento de pago anterior con el banco, y abrir otro podría cobrarte dos veces. Termina el pago en la pestaña anterior o vuelve a intentarlo ${cuando}.`;
+}
+
+/**
+ * Deja sin efecto un intento abierto para poder crear otro. Devuelve null si
+ * quedo cerrado, o el mensaje para el cliente si no se puede seguir: ya se
+ * pago, se esta pagando, o el banco no confirma que la sesion quedo cerrada.
+ */
+async function cerrarIntentoAnterior(pagoId: string): Promise<string | null> {
+  const marcarReemplazado = async (sesion?: SesionBanchile) => {
+    // Condicionado: si entre medio se empezo a aplicar, no se pisa. RECHAZADO
+    // tambien calza porque el aviso del banco por esta misma cancelacion puede
+    // llegar antes que esta linea.
+    const r = await prisma.pagoPasarela.updateMany({
+      where: { id: pagoId, receipt_id: null, estado: { in: [...ABIERTOS, "RECHAZADO"] } },
+      data: {
+        estado: "RECHAZADO",
+        motivo: MOTIVO_REEMPLAZO,
+        ...(sesion
+          ? { estado_banco: sesion.status.status.slice(0, 30), respuesta: sesion as any, ultima_consulta_en: new Date() }
+          : {}),
+      },
+    });
+    return r.count > 0 ? null : YA_PAGADO;
+  };
+  /** Pregunta al banco. undefined = la sesion sigue abierta (o no se sabe). */
+  const revisar = async () => {
+    await sincronizarPago(pagoId, "nuevo intento").catch(() => null);
+    const p = await prisma.pagoPasarela.findUnique({ where: { id: pagoId } });
+    if (!p || p.estado === "RECHAZADO") return { p, salida: null };
+    if (!ABIERTOS.includes(p.estado) || p.estado_banco === "APPROVED") return { p, salida: YA_PAGADO };
+    if (transaccionEnProceso(p.respuesta as SesionBanchile | null)) return { p, salida: EN_PROCESO };
+    return { p, salida: undefined };
+  };
+
+  const { p: previo, salida } = await revisar();
+  if (salida !== undefined || !previo) return salida ?? null;
+  if (previo.request_id == null) {
+    // La sesion se esta creando en otra pestaña. Si paso mas de un minuto, ese
+    // proceso se corto antes de darle la direccion de pago al cliente.
+    if (previo.created_at && Date.now() - previo.created_at.getTime() < 60_000) return YA_INICIANDO;
+    return marcarReemplazado();
+  }
+
+  let noExiste = false;
+  try {
+    const r = await cancelarSesion(previo.ambiente as AmbientePasarela, previo.request_id);
+    if (r.session?.status?.status === "REJECTED") return marcarReemplazado(r.session);
+  } catch (e: any) {
+    console.error(`[pasarela] no se pudo cancelar ${previo.referencia}:`, e?.message);
+    noExiste = e instanceof ErrorBanchile && e.estado?.reason === "request_not_valid";
+  }
+
+  // El banco no la cancelo: puede que se haya pagado o vencido recien.
+  const despues = await revisar();
+  if (despues.salida !== undefined) return despues.salida;
+  // El banco no conoce la sesion y su plazo ya paso: nadie la puede pagar.
+  if (noExiste && previo.expira_en && previo.expira_en.getTime() < Date.now()) return marcarReemplazado();
+  return sinCerrar(previo.expira_en);
+}
+
 export async function iniciarPagoTarjeta(args: {
   userId: string;
   isAdmin: boolean;
@@ -143,21 +252,15 @@ export async function iniciarPagoTarjeta(args: {
   }
 
   // Intentos anteriores que siguen abiertos: si alguno ya se pago, se aplica y
-  // se para aca; si no, se cancelan para que no se puedan pagar despues.
+  // se para aca; si no, se cancelan en el banco para que no se puedan pagar
+  // despues. Sin esa confirmacion no se abre otro cobro.
   const abiertos = await prisma.pagoPasarela.findMany({
-    where: { reservation_id: reserva.id, estado: { in: ["CREADA", "PENDIENTE"] } },
+    where: { reservation_id: reserva.id, estado: { in: ABIERTOS } },
+    select: { id: true },
   });
   for (const previo of abiertos) {
-    const r = await sincronizarPago(previo.id, "nuevo intento").catch(() => null);
-    if (r && (r.estado === "APROBADO" || r.estado === "APLICANDO" || r.estado === "ERROR_APLICANDO")) {
-      return { error: "Ya recibimos un pago con tarjeta para este terreno. Revisa tus movimientos antes de pagar de nuevo." };
-    }
-    if (r && (r.estado === "PENDIENTE" || r.estado === "CREADA")) {
-      await prisma.pagoPasarela.update({
-        where: { id: previo.id },
-        data: { estado: "RECHAZADO", motivo: "Reemplazado por un intento nuevo del cliente" },
-      });
-    }
+    const error = await cerrarIntentoAnterior(previo.id);
+    if (error) return { error };
   }
 
   // Monto calculado aca, con datos frescos (sin el cache de 5 minutos).
@@ -188,19 +291,28 @@ export async function iniciarPagoTarjeta(args: {
   const ambiente: AmbientePasarela = ambienteBanchile();
   const referencia = nuevaReferencia();
   const expiraEn = new Date(Date.now() + MINUTOS_SESION * 60 * 1000);
-  const intento = await prisma.pagoPasarela.create({
-    data: {
-      ambiente,
-      reservation_id: reserva.id,
-      user_id: usuarioCliente,
-      referencia,
-      monto_clp: totalAmount,
-      cuotas,
-      primera_cuota: primeraCuota,
-      estado: "CREADA",
-      expira_en: expiraEn,
-    },
+  // Dos pestañas a la vez pasan juntas la revision de arriba: con el candado,
+  // solo una alcanza a crear el intento.
+  const intento = await conCandadoDeFicha(reserva.id, async (tx) => {
+    const enCurso = await tx.pagoPasarela.count({
+      where: { reservation_id: reserva.id, estado: { in: [...ABIERTOS, "APLICANDO"] } },
+    });
+    if (enCurso > 0) return null;
+    return tx.pagoPasarela.create({
+      data: {
+        ambiente,
+        reservation_id: reserva.id,
+        user_id: usuarioCliente,
+        referencia,
+        monto_clp: totalAmount,
+        cuotas,
+        primera_cuota: primeraCuota,
+        estado: "CREADA",
+        expira_en: expiraEn,
+      },
+    });
   });
+  if (!intento) return { error: YA_INICIANDO };
 
   const retorno = `${args.baseUrl}/user/pay/${reserva.id}/tarjeta/${intento.id}${args.isAdmin ? "?desde=admin" : ""}`;
   const descripcion =
@@ -269,11 +381,12 @@ export async function leerPagoDelUsuario(pagoId: string, userId: string, isAdmin
 /**
  * Pregunta a Banchile por el intento y, si se aprobo, lo aplica. Idempotente:
  * se puede llamar desde el retorno, el aviso y la conciliacion a la vez.
+ * Incluye los reemplazados: si el banco cobro uno, tiene que quedar registrado.
  */
 export async function sincronizarPago(pagoId: string, origen: string): Promise<EstadoPagoTarjeta | null> {
   let pago = await prisma.pagoPasarela.findUnique({ where: { id: pagoId } });
   if (!pago) return null;
-  if (!["CREADA", "PENDIENTE"].includes(pago.estado) || pago.request_id == null) return aEstado(pago);
+  if ((!ABIERTOS.includes(pago.estado) && !esReemplazado(pago)) || pago.request_id == null) return aEstado(pago);
 
   const ambiente = pago.ambiente as AmbientePasarela;
   let sesion: SesionBanchile;
@@ -306,6 +419,7 @@ export async function sincronizarPago(pagoId: string, origen: string): Promise<E
     return aplicarPagoAprobado(pago.id, sesion, origen);
   }
   if (estadoSesion === "REJECTED") {
+    if (esReemplazado(pago)) return aEstado(pago); // conserva su motivo
     const ultima = (sesion.payment || []).at(-1);
     pago = await prisma.pagoPasarela.update({
       where: { id: pago.id },
@@ -330,16 +444,28 @@ export async function sincronizarPago(pagoId: string, origen: string): Promise<E
 
 async function aplicarPagoAprobado(pagoId: string, sesion: SesionBanchile, origen: string): Promise<EstadoPagoTarjeta | null> {
   const t = transaccionAprobada(sesion)!;
-  const tomado = await prisma.pagoPasarela.updateMany({
-    where: { id: pagoId, estado: { in: ["CREADA", "PENDIENTE"] } },
-    data: { estado: "APLICANDO" },
+  const antes = await prisma.pagoPasarela.findUnique({ where: { id: pagoId } });
+  if (!antes) return null;
+  // De a uno por ficha: si el intento reemplazado y el nuevo se pagaron los dos,
+  // el segundo tiene que ver las cuotas que ya movio el primero.
+  const tomado = await conCandadoDeFicha(antes.reservation_id, async (tx) => {
+    const otro = await tx.pagoPasarela.count({
+      where: { reservation_id: antes.reservation_id, estado: "APLICANDO", id: { not: pagoId } },
+    });
+    const r = await tx.pagoPasarela.updateMany({
+      where: { id: pagoId, ...POR_RESOLVER },
+      // Con otro en curso queda PENDIENTE y lo retoma la conciliacion.
+      data: { estado: otro > 0 ? "PENDIENTE" : "APLICANDO", motivo: null },
+    });
+    return otro === 0 && r.count > 0;
   });
-  if (tomado.count === 0) {
-    const ya = await prisma.pagoPasarela.findUnique({ where: { id: pagoId } });
-    return ya ? aEstado(ya) : null;
-  }
 
-  const pago = (await prisma.pagoPasarela.findUnique({ where: { id: pagoId } }))!;
+  const pago = await prisma.pagoPasarela.findUnique({ where: { id: pagoId } });
+  if (!pago) return null;
+  if (!tomado) return aEstado(pago);
+  const avisoReemplazado = esReemplazado(antes)
+    ? " El cliente pagó en un intento anterior que ya había reemplazado por otro."
+    : "";
   const monto = Number(t.amount?.to?.total ?? t.amount?.from?.total ?? pago.monto_clp);
   const pagadoEn = new Date(t.status?.date || sesion.status?.date || Date.now());
   const digitos = ultimosDigitos(t);
@@ -395,7 +521,7 @@ async function aplicarPagoAprobado(pagoId: string, sesion: SesionBanchile, orige
   // Si mientras el cliente pagaba se le aprobo otra cuota por otro lado, el
   // pago ya no cubre lo que se calculo: que lo ordene postventa.
   if (pago.primera_cuota != null && pago.primera_cuota !== primera) {
-    const motivo = `Al cobrar, la primera cuota pendiente era la ${primera} y no la ${pago.primera_cuota}. Queda en la bandeja para revisarlo.`;
+    const motivo = `Al cobrar, la primera cuota pendiente era la ${primera} y no la ${pago.primera_cuota}.${avisoReemplazado} Queda en la bandeja para revisarlo.`;
     await prisma.pagoPasarela.update({ where: { id: pagoId }, data: { estado: "ERROR_APLICANDO", motivo } });
     await registrarNotaDeSistema(reserva.id, `Pago con tarjeta recibido (${detalle}). ${motivo}`, "PaymentReceipt", AUTOR_PASARELA);
     memoryCache.deleteByPrefix("receipts_");
@@ -413,7 +539,7 @@ async function aplicarPagoAprobado(pagoId: string, sesion: SesionBanchile, orige
     const r = await prisma.pagoPasarela.update({ where: { id: pagoId }, data: { estado: "APROBADO", motivo: null } });
     await registrarNotaDeSistema(
       reserva.id,
-      `Pago con tarjeta aprobado por Banchile Pagos${pago.ambiente === "pruebas" ? " (AMBIENTE DE PRUEBAS, sin cobro real)" : ""}: ${detalle}. Aplicado automáticamente (${origen}).`,
+      `Pago con tarjeta aprobado por Banchile Pagos${pago.ambiente === "pruebas" ? " (AMBIENTE DE PRUEBAS, sin cobro real)" : ""}: ${detalle}. Aplicado automáticamente (${origen}).${avisoReemplazado}`,
       "PaymentReceipt",
       AUTOR_PASARELA
     );
@@ -438,10 +564,27 @@ export async function conciliarPagosPendientes(ahora = new Date()) {
 
   const abiertos = await prisma.pagoPasarela.findMany({
     where: {
-      estado: { in: ["CREADA", "PENDIENTE"] },
       request_id: { not: null },
       created_at: { lt: hace(2), gt: hace(3 * 24 * 60) },
-      OR: [{ ultima_consulta_en: null }, { ultima_consulta_en: { lt: hace(4) } }],
+      AND: [
+        { OR: [{ ultima_consulta_en: null }, { ultima_consulta_en: { lt: hace(4) } }] },
+        {
+          OR: [
+            { estado: { in: ABIERTOS } },
+            // Reemplazados: hasta que el banco los de por cerrados, y una vez
+            // mas cuando ya vencio la sesion y nadie la puede pagar.
+            {
+              estado: "RECHAZADO",
+              motivo: { startsWith: PREFIJO_REEMPLAZO },
+              OR: [
+                { estado_banco: null },
+                { estado_banco: { not: "REJECTED" } },
+                { expira_en: { lt: ahora }, ultima_consulta_en: { lt: prisma.pagoPasarela.fields.expira_en } },
+              ],
+            },
+          ],
+        },
+      ],
     },
     take: 50,
   });
